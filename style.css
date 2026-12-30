@@ -60,16 +60,23 @@ p{margin:0 0 14px}.note{color:var(--mute);font-size:15px}
 .field{margin-bottom:14px;flex:1;min-width:0}
 .field label{display:block;color:var(--mute);font-size:15px}
 .field input,.field select{width:100%;height:46px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:0;font-weight:700}
-.row{display:flex;gap:8px;margin-bottom:14px}.row>button{flex:1;padding:0 8px}
+.row{display:flex;gap:8px;margin-bottom:14px}.row>button{flex:1;padding:0 6px;font-size:15px;white-space:nowrap}
 .list{list-style:none;margin:0 0 16px;padding:0;border-top:1px solid var(--line)}
 .list li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
 .item{flex:1;min-width:0;min-height:52px;background:none;border-radius:0;padding:6px 0;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left}
-.item>span:last-child{color:var(--mute);text-align:right;font-size:15px}
+.item>span:last-child:not(:first-child){color:var(--mute);text-align:right;font-size:15px}
 .no{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1px #000;font-size:12px;margin-right:10px;color:#000}
 .layers label{display:flex;justify-content:space-between;align-items:center;min-height:46px;cursor:pointer}
 .layers input{width:22px;height:22px;accent-color:#000;margin:0 2px}
 .sec{border-top:1px solid var(--line);padding-top:14px;margin-top:4px}
 
+#check{position:absolute;left:12px;top:12px;background:#e0122d;color:#fff;font-weight:700}
+.red{background:var(--laser);color:#fff}.col{display:grid;gap:8px;margin-bottom:18px}.wide{width:100%}
+.chips3{display:flex;gap:6px;margin:0 0 14px}.chips3 button{border-radius:10px;flex:1;padding:0;min-height:44px;font-size:14px}.chips3 button[aria-pressed=true]{background:#000;color:#fff}
+.gap{background:var(--paper);padding:0 12px;margin:-14px 0 14px}
+.sec>.list:first-child{border-top:0}.sec+.sec{margin-top:0}.sec>.meas:last-child{margin-bottom:0}.sec{margin-bottom:14px}
+.pic{width:100%;height:150px;margin:0 0 8px;stroke-width:2.2;background:var(--paper);border-radius:10px}.pic .d{stroke:var(--laser);stroke-dasharray:4 3;stroke-width:1.6}.pic text{fill:#000;stroke:none;font:bold 12px "Helvetica Neue",Helvetica,Arial,sans-serif;text-anchor:middle}
+.answer{border-top:2px solid #000;padding-top:10px;margin-bottom:12px}.answer strong{font-size:38px;letter-spacing:-1px;line-height:1.15}
 dialog{border:0;border-radius:16px;padding:20px;width:min(460px,calc(100vw - 24px));max-height:88vh;color:inherit}
 dialog::backdrop{background:#0006}
 .grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 18px}
@@ -84,6 +91,7 @@ dialog::backdrop{background:#0006}
   #rail .tool{flex:1 1 0;min-width:0}#rail{gap:0}
   #link span{display:none}#link{padding:0 14px}#redo{display:none}
   .head{margin-bottom:6px}
+  #toast{top:auto;bottom:12px;max-width:calc(100% - 24px)}#opts:not(:empty)~#toast{bottom:124px}
   #opts{bottom:10px}#zin,#zout{display:none}
   #opts .tooltip{flex-wrap:wrap;width:100%;max-width:440px;border-radius:24px;padding:8px}
   #opts .tooltip strong{flex:1;min-width:0}#opts .chips{order:3;width:100%}#opts .done{background:none;text-decoration:underline;text-underline-offset:3px}

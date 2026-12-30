@@ -45,7 +45,7 @@ function scene(plan,u,{all=false,names=true,legend=false}={}){
     for(let k=1;k<i.steps;k++){const y=L/2-L*k/i.steps;line([f(-W/2,y),f(W/2,y)],'STAIRS',{w:.8})}
     const h=Math.min(.18,W*.2);line([f(0,L/2-.08),f(0,-L/2+.08)],'STAIRS');line([f(-h,-L/2+.08+h*1.4),f(0,-L/2+.08),f(h,-L/2+.08+h*1.4)],'STAIRS');
   }
-  for(const h of G.hosts(plan))for(const o of h.openings)for(const pts of G.openingShape(h,o,G.hostThick(h,plan)).lines)line(pts,'OPENINGS');
+  for(const h of G.hosts(plan))for(const o of h.openings)for(const pts of G.openingShape(h,o,G.hostThick(h,plan,o)).lines)line(pts,'OPENINGS');
   for(const i of plan.items)if(i.type==='line'){
     if(i.style==='centre'){if(show.centre)line([i.a,i.b],'CENTRE',{dash:'centre',color:'#555'})}
     else line([i.a,i.b],'LINES',{w:i.style==='thick'?2.6:1,dash:i.style==='dashed'?'dash':null});
@@ -67,11 +67,23 @@ function scene(plan,u,{all=false,names=true,legend=false}={}){
     }
     for(const i of plan.items)delete i._n;
   }
+  // A wall's length, or the piece on each side of every door and window with the total behind it.
+  const chain=(h,w,sure,total,off)=>{
+    const e=G.hostEdge(h,{wall:w}),a=up(Math.atan2(e.u[1],e.u[0])),{parts,ops}=G.parts(plan,h,w),put=(at,s,d,o)=>text([e.a[0]+e.u[0]*at-e.out[0]*d*u,e.a[1]+e.u[1]*at-e.out[1]*d*u],s,12,'DIMENSIONS',{a,...o});
+    const s=(sure?'':'≈ ')+fmt(total),main={bold:sure&&!!h.pts,color:sure?'#000':'#595959',guess:!sure};
+    if(!ops.length){
+      // keep clear of walls that stand against this one
+      const cuts=[0,e.len];for(const i of plan.items)if(i.type==='wall'&&i!==h)for(const q of[i.a,i.b]){const x=q[0]-e.a[0],y=q[1]-e.a[1],at=x*e.u[0]+y*e.u[1],d=x*e.out[0]+y*e.out[1];if(at>.05&&at<e.len-.05&&Math.abs(d)<(h.pts?.02:h.thick))cuts.push(at)}
+      cuts.sort((x,y)=>x-y);let best=[0,e.len],room=0;for(let k=1;k<cuts.length;k++)if(cuts[k]-cuts[k-1]>room+1e-6){room=cuts[k]-cuts[k-1];best=[cuts[k-1],cuts[k]]}
+      if(all||e.len/u>s.length*7+(h.pts?26:8))put((best[0]+best[1])/2,s,off,main);return;
+    }
+    let shown=0;parts.forEach(p=>{const t=fmt(p.v);if(p.v>.02&&p.v/u>t.length*6.5+(all?0:4)){put(p.from+p.v/2,t,off,{color:p.m!=null||sure?'#000':'#595959'});shown++}});
+    if(!h.pts){if(!shown&&e.len/u>s.length*7+8)put(e.len/2,s,off,main);return}
+    if(!G.partner(plan,h,w)&&e.len/u>s.length*7+20)put(e.len/2,s,-(G.hostThick(h,plan,{wall:w})/u+12),main);   // the total goes outside
+  };
   if(show.dims){
-    for(const r of plan.rooms)if(all||Math.min(...[0,1].map(k=>Math.max(...r.pts.map(p=>p[k]))-Math.min(...r.pts.map(p=>p[k]))))/u>104)r.walls.forEach((w,i)=>{
-      const e=G.edge(r,i),s=(w.len?'':'≈ ')+fmt(G.wallLength(r,i));if(!all&&e.len/u<s.length*7+26)return;
-      text([(e.a[0]+e.b[0])/2-e.out[0]*14*u,(e.a[1]+e.b[1])/2-e.out[1]*14*u],s,12,'DIMENSIONS',{a:up(Math.atan2(e.u[1],e.u[0])),bold:!!w.len,color:w.len?'#000':'#595959',guess:!w.len});
-    });
+    for(const r of plan.rooms)if(all||Math.min(...[0,1].map(k=>Math.max(...r.pts.map(p=>p[k]))-Math.min(...r.pts.map(p=>p[k]))))/u>104)r.walls.forEach((w,i)=>chain(r,i,!!w.len,G.wallLength(r,i),14));
+    for(const i of plan.items)if(i.type==='wall')chain(i,0,true,G.hostEdge(i,{}).len,12);
     for(const i of plan.items)if(i.type==='dim'){
       const e=G.hostEdge({pts:[i.a,i.b]},{wall:0}),a=up(Math.atan2(e.u[1],e.u[0]));
       line([i.a,i.b],'DIMENSIONS',{w:.8});slash(i.a,'DIMENSIONS');slash(i.b,'DIMENSIONS');
@@ -88,7 +100,7 @@ function scene(plan,u,{all=false,names=true,legend=false}={}){
     }
   }
   plan.rooms.forEach((r,k)=>{
-    const c=G.labelPoint(r.pts),xs=r.pts.map(p=>p[0]),w=(Math.max(...xs)-Math.min(...xs))/u,label=names&&(all||w>r.name.length*7+70),y=c[1]-(label?9*u:0);
+    const c=G.labelPoint(r.pts,plan.items.filter(i=>i.type==='wall').map(i=>[i.a,i.b])),xs=r.pts.map(p=>p[0]),w=(Math.max(...xs)-Math.min(...xs))/u,label=names&&(all||w>r.name.length*7+70),y=c[1]-(label?9*u:0);
     circle([c[0],y],10*u,'ROOMS',{fill:'#ffffff'});text([c[0],y],k+1,12,'ROOMS');
     if(label)text([c[0],y+21*u],r.name,12,'ROOMS',{fallback:'Room '+(k+1)});
   });
@@ -136,7 +148,7 @@ let cache={};
 const trace=(c,pts)=>{pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath()};
 const fillPoly=(c,pts)=>{c.beginPath();trace(c,pts);c.fill()};
 function shadows(plan){
-  const key=JSON.stringify([plan.wall,plan.rooms.map(r=>[r.pts,r.openings]),plan.items.filter(i=>i.type==='wall'||i.type==='column')]);
+  const key=JSON.stringify([plan.wall,plan.rooms.map(r=>[r.pts,r.openings,r.walls.map(w=>w.thick)]),plan.items.filter(i=>i.type==='wall'||i.type==='column')]);
   if(cache.key===key)return cache;
   const b=G.bounds(plan);if(!b)return null;
   const x=b[0]-2.5,y=b[1]-2.5,w=b[2]-b[0]+4,h=b[3]-b[1]+4,k=Math.min(40,1800/Math.max(w,h)),cw=Math.ceil(w*k),ch=Math.ceil(h*k);
@@ -144,8 +156,8 @@ function shadows(plan){
   const solid=make(),mass=make();world(solid);world(mass);
   for(const r of plan.rooms){fillPoly(solid,G.outer(r,plan.wall));fillPoly(mass,G.outer(r,plan.wall))}
   mass.globalCompositeOperation='destination-out';for(const r of plan.rooms)fillPoly(mass,r.pts);mass.globalCompositeOperation='source-over';
-  for(const i of plan.items)if(i.type==='wall'||i.type==='column'){const q=i.type==='wall'?G.wallBox(i):G.boxPts(i);fillPoly(mass,q);fillPoly(solid,q)}
-  mass.globalCompositeOperation='destination-out';for(const o of G.hosts(plan))for(const a of o.openings)fillPoly(mass,G.openingShape(o,a,G.hostThick(o,plan)).rect);
+  for(const i of plan.items)if(i.type==='wall'||i.type==='column'){const q=i.type==='wall'?G.wallBox(i,plan):G.boxPts(i);fillPoly(mass,q);fillPoly(solid,q)}
+  mass.globalCompositeOperation='destination-out';for(const o of G.hosts(plan))for(const a of o.openings)fillPoly(mass,G.openingShape(o,a,G.hostThick(o,plan,a)).rect);
   const smear=(src,n,dx,dy,o)=>{
     const s=make();s.globalAlpha=o;for(let i=1;i<=n;i++)s.drawImage(src.canvas,dx*i*k,dy*i*k);
     const d=make();d.shadowColor='#000';d.shadowBlur=.26*k;d.shadowOffsetX=cw*2;d.drawImage(s.canvas,-cw*2,0);return d.canvas;
@@ -166,8 +178,8 @@ function ground(c,plan,view,k,{shade=plan.show.shade,contours=plan.show.contours
   if(s&&plan.rooms.length){c.save();c.beginPath();for(const r of plan.rooms)trace(c,r.pts);c.clip();c.drawImage(s.in,s.x,s.y,s.w,s.h);c.restore()}
 }
 function solids(c,plan){
-  c.fillStyle='#000';for(const i of plan.items)if(i.type==='wall')fillPoly(c,G.wallBox(i));else if(i.type==='column')fillPoly(c,G.boxPts(i));
-  c.fillStyle=plan.show.shade?FLOOR:'#fff';for(const h of G.hosts(plan))for(const o of h.openings){const q=G.openingShape(h,o,G.hostThick(h,plan)).rect;fillPoly(c,q)}
+  c.fillStyle='#000';for(const i of plan.items)if(i.type==='wall')fillPoly(c,G.wallBox(i,plan));else if(i.type==='column')fillPoly(c,G.boxPts(i));
+  c.fillStyle=plan.show.shade?FLOOR:'#fff';for(const h of G.hosts(plan))for(const o of h.openings){const q=G.openingShape(h,o,G.hostThick(h,plan,o)).rect;fillPoly(c,q)}
 }
 const DASH={dash:[7,5],centre:[16,4,3,4]};
 function strokes(c,list,u){

@@ -8,13 +8,15 @@ const small=matchMedia('(max-width:820px)'),tiny=matchMedia('(max-width:599px)')
 
 // ---- State ----
 let plans=[],plan,sel=null,field=null,tool='Select',draft=null,typing=false,pick=null,link='off';
-let cam={x:0,y:0,k:60},undo=[],redo=[],shot=null,shotTimer=0,sized=false,chip={},focusText=false;
+let cam={x:0,y:0,k:60},undo=[],redo=[],shot=null,shotTimer=0,sized=false,chip={},focusText=false,bad=[],again=false,mark=null,calc=null,readings=[],awake=null;
 const S=p=>[(p[0]-cam.x)*cam.k,(p[1]-cam.y)*cam.k],W=(x,y)=>[x/cam.k+cam.x,y/cam.k+cam.y];
 const room=()=>sel&&plan.rooms.find(r=>r.id===sel.room);
 const item=()=>sel&&plan.items.find(i=>i.id===sel.item);
 const host=()=>room()||item(),opening=()=>sel?.kind==='opening'?host()?.openings.find(o=>o.id===sel.id):null;
 const fmt=m=>G.fmt(m,plan.unit),fmtA=a=>G.fmtArea(a,plan.unit);
-const exists=()=>sel&&(sel.kind==='opening'?!!opening():sel.kind==='item'?!!item():sel.kind==='diag'?!!room()?.diags[sel.i]:!!room());
+const issuesOf=(k,v)=>bad.filter(b=>b.walls.some(w=>k==='item'?w.item===v:w.room===sel.room&&w.i===v));
+const fix=r=>G.settle(plan,r);
+const exists=()=>sel&&(sel.kind==='check'?true:sel.kind==='opening'?!!opening():sel.kind==='item'?!!item():sel.kind==='diag'?!!room()?.diags[sel.i]:!!room());
 
 function load(){
   let d={};try{d=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){console.warn(e)}
@@ -44,10 +46,11 @@ function openPlan(p){plan=p;undo=[];redo=[];sel=field=draft=pick=null;typing=fal
 
 function select(s,quiet){
   sel=s;typing=false;pick=null;const i=s?.kind==='item'?item():null;
-  field=!s?null:s.kind==='wall'?'len':s.kind==='room'?'height':s.kind==='diag'?'diag':s.kind==='opening'?'pos':i&&(i.type==='wall'||i.type==='line')?'ilen':i&&G.isBox(i)?'iw':null;
+  field=!s?null:s.kind==='wall'?'len':s.kind==='room'?'height':s.kind==='diag'?'diag':s.kind==='opening'?'before':i&&(i.type==='wall'||i.type==='line')?'ilen':i&&G.isBox(i)?'iw':null;
+  if(s?.kind!=='wall')again=false;
   if(!quiet)render();
 }
-function setTool(t){tool=t;draft=null;pick=null;if(t!=='Select')select(null,true);render()}
+function setTool(t){mark=null;tool=t;draft=null;pick=null;if(t!=='Select')select(null,true);render()}
 
 // ---- Tools ----
 const TOOLS={
@@ -66,11 +69,12 @@ const TOOLS={
   Stairs:{d:'M4 6H20V18H4zM8 6V18M12 6V18M16 6V18',tip:'Tap to place'},
   Furniture:{d:'M5 11V6H19V11M3 11H7V15H17V11H21V19H3z',tip:'Tap to place',chips:()=>Object.keys(G.PIECES)},
   Offset:{d:'M4 17V7H14M9 20V12H20',tip:'Tap beside a line, on the side for the copy',chips:()=>[.1,.23,.5,1].map(fmt)},
+  Explode:{d:'M4 12H9M15 12H20M9 9V15M15 9V15M12 4V6M12 18V20M7 5L8.5 6.5M17 5L15.5 6.5',tip:'Tap a joint or a shared wall to detach it'},
   Trim:{d:'M4 12H10M14 12H20M12 4V20',tip:'Tap the piece of line to remove'},
 };
 const isTwo=()=>TOOLS[tool].two||(tool==='Centre line'&&chip[tool]===1),ch=()=>chip[tool]||0;
 const RAIL=['Select','Wall','Door','Window'],EXTRA=['Room','Line','Centre line','Dimension','Grid','Section','Text'];
-const GROUPS=[['Build',['Wall','Room','Door','Window','Column','Stairs','Furniture']],['Lines',['Line','Centre line','Offset','Trim']],['Annotate',['Dimension','Grid','Section','Text']]];
+const GROUPS=[['Build',['Wall','Room','Door','Window','Column','Stairs','Furniture']],['Lines',['Line','Centre line','Offset','Trim','Explode']],['Annotate',['Dimension','Grid','Section','Text']]];
 const icon=t=>`<svg viewBox="0 0 24 24" aria-hidden="true">${t.d?`<path d="${t.d}"/>`:''}${t.b?`<path class="b" d="${t.b}"/>`:''}</svg>`;
 const toolBtn=(n,extra)=>`<button class="tool ${extra?'extra':''}" data-a="tool" data-t="${n}" aria-pressed="${tool===n}">${icon(TOOLS[n])}${n}</button>`;
 function rail(){
@@ -81,7 +85,7 @@ function add(i,keep){
   const o={id:G.uid(),...i};edit(()=>{plan.items.push(o);if(keep!==false)select({kind:'item',item:o.id},true)});return o;
 }
 function twoPoint(a,b){
-  draft=null;if(Math.hypot(a[0]-b[0],a[1]-b[1])<.03){render();return}
+  draft=mark=null;if(Math.hypot(a[0]-b[0],a[1]-b[1])<.03){render();return}
   if(tool==='Wall')add({type:'wall',a,b,thick:[.1,.15,.23][ch()],openings:[]});
   else if(tool==='Line')add({type:'line',a,b,style:['thin','thick','dashed'][ch()]});
   else if(tool==='Centre line')add({type:'line',a,b,style:'centre'});
@@ -92,7 +96,7 @@ function twoPoint(a,b){
 function wallAt(p){
   let best=null,bd=Math.max(26/cam.k,.12);
   for(const h of G.hosts(plan))for(let w=0;w<(h.pts?h.pts.length:1);w++){
-    const e=G.hostEdge(h,{wall:w}),t=G.hostThick(h,plan)/2,q=c=>[c[0]+e.out[0]*t,c[1]+e.out[1]*t],d=G.segDist(p,q(e.a),q(e.b));
+    const e=G.hostEdge(h,{wall:w}),t=G.hostThick(h,plan,{wall:w})/2,q=c=>[c[0]+e.out[0]*t,c[1]+e.out[1]*t],d=G.segDist(p,q(e.a),q(e.b));
     if(d<bd){bd=d;best={h,w,e,t,s:(p[0]-e.a[0])*e.u[0]+(p[1]-e.a[1])*e.u[1]}}
   }
   return best;
@@ -101,8 +105,12 @@ function putOpening(h,wall,type,at,style='single',width){
   edit(()=>{
     const L=G.hostEdge(h,{wall}).len,w=Math.min(width||(type==='door'?{single:.9,double:1.5,sliding:1.8}[style]:1.2),L*.9);
     const o={id:G.uid(),type,...(h.pts?{wall}:{}),style,pos:at==null?(L-w)/2:at-w/2,width:w,height:type==='door'?2.1:1.2,sill:type==='door'?0:.9,right:false,outward:false};
-    h.openings.push(o);G.fitOpening(h,o);select({kind:'opening',[h.pts?'room':'item']:h.id,id:o.id},true);
+    G.forgetParts(plan,h,wall);h.openings.push(o);G.fitOpening(h,o);select({kind:'opening',[h.pts?'room':'item']:h.id,id:o.id},true);
   });
+}
+function centreLine(h,w){                               // replaces shorter centre lines on the same run
+  const[a,b]=G.centreRun(plan,h,w),l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  edit(()=>{plan.items=plan.items.filter(i=>!(i.type==='line'&&i.style==='centre'&&G.segDist(i.a,a,b)<.01&&G.segDist(i.b,a,b)<.01));const o={id:G.uid(),type:'line',style:'centre',a,b};plan.items.push(o);select({kind:'item',item:o.id},true)});
 }
 function lineAt(p,own){                                 // nearest line to a point; own: only lines that can be edited
   let best=null,bd=24/cam.k;const t=(a,b,i)=>{const d=G.segDist(p,a,b);if(d<bd){bd=d;best={a,b,i}}};
@@ -111,12 +119,13 @@ function lineAt(p,own){                                 // nearest line to a poi
   return best;
 }
 function placeAt(p){
+  mark=null;
   if(tool==='Door'||tool==='Window'){
     const w=wallAt(p);if(!w){toast('Tap on a wall to place it.');return}
     putOpening(w.h,w.w,tool.toLowerCase(),w.s,tool==='Door'?['single','double','sliding'][ch()]:'single',tool==='Window'?[.9,1.2,1.5][ch()]:0);
   }else if(tool==='Centre line'){
     const w=wallAt(p);if(!w){toast('Tap on a wall to run a centre line through it.');return}
-    const q=s=>[w.e.a[0]+w.e.u[0]*s+w.e.out[0]*w.t,w.e.a[1]+w.e.u[1]*s+w.e.out[1]*w.t];add({type:'line',style:'centre',a:q(-.6),b:q(w.e.len+.6)});
+    centreLine(w.h,w.w);
   }else if(tool==='Grid'){
     const ax=ch()===1?'h':'v',k=ax==='v'?0:1,near=G.gridFromWalls(plan).filter(g=>g.axis===ax&&Math.abs(g.at-p[k])<18/cam.k)[0];add({type:'grid',axis:ax,at:near?near.at:p[k]});
   }else if(tool==='Text'){focusText=true;add({type:'text',p,s:ch()?'+0.00':'Note',level:!!ch()})}
@@ -126,6 +135,9 @@ function placeAt(p){
   else if(tool==='Offset'){
     const l=lineAt(p);if(!l){toast('Tap close to a line or wall.');return}
     const o=G.offset(l.i||{type:'line',style:'thin',a:l.a,b:l.b},p,[.1,.23,.5,1][ch()]);delete o.id;add(o);
+  }else if(tool==='Explode'){
+    begin();const x=G.explode(plan,p,28/cam.k);if(!x){before=null;toast('Nothing is joined here. Tap on a red dot or on the wall between two rooms.');return}
+    if(x.rooms)select({kind:'room',room:x.rooms[1].id},true);commit();toast(x.rooms?`${x.rooms[0].name} and ${x.rooms[1].name} are separate now.`:'Detached. Tap Select, then drag a point to pull it away.');
   }else if(tool==='Trim'){
     const l=lineAt(p,true);if(!l){toast('Tap a line that you drew.');return}
     if(l.i.openings?.length){toast('Delete the doors and windows in this wall first.');return}
@@ -136,44 +148,61 @@ function placeAt(p){
 
 // ---- Values that the laser or the keyboard can fill ----
 const num=(o,k)=>({get:()=>({v:o()[k]}),set:v=>{o()[k]=v}});
+const spot=()=>{const o=opening(),h=host(),w=o.wall||0,q=G.parts(plan,h,w);return{h,w,q,k:q.ops.findIndex(x=>x.o===o)}};
+const beside=d=>({get:()=>{const{q,k}=spot();return{v:q.parts[k+d].v,guess:q.parts[k+d].m==null}},set:v=>{const{h,w,k}=spot();G.setPart(plan,h,w,k+d,v);fix(h.pts?h:null)}});
+function setThick(v){
+  const r=room(),p=G.partner(plan,r,sel.i);for(const w of[r.walls[sel.i],p?.room.walls[p.i]])if(w)v?w.thick=v:delete w.thick;fix(r);
+}
+const fld=f=>{
+  if(f.startsWith('piece:')){const k=+f.slice(6);return{get:()=>{const p=G.parts(plan,host(),sel.i||0).parts[k];return{v:p.v,guess:p.m==null}},set:v=>{const h=host();G.setPart(plan,h,sel.i||0,k,v);fix(h.pts?h:null)}}}
+  if(f.startsWith('out:')){const k=f.slice(4);return{get:()=>({v:plan.checks[k]}),set:v=>{plan.checks[k]=v}}}
+  return FIELDS[f];
+};
 const FIELDS={
-  len:{get:()=>{const w=room().walls[sel.i];return{v:G.wallLength(room(),sel.i),guess:!w.len}},set:v=>{room().walls[sel.i].len=v;G.solve(room())}},
+  len:{get:()=>{const w=room().walls[sel.i];return{v:G.wallLength(room(),sel.i),guess:!w.len}},set:v=>{const w=room().walls[sel.i];w.len=v;delete w.sum;fix(room())}},
+  wthick:{get:()=>({v:room().walls[sel.i].thick||plan.wall}),set:v=>setThick(v)},
   height:num(room,'height'),
-  diag:{get:()=>{const r=room(),d=r.diags[sel.i];return{v:d.len||Math.hypot(r.pts[d.a][0]-r.pts[d.b][0],r.pts[d.a][1]-r.pts[d.b][1]),guess:!d.len}},set:v=>{room().diags[sel.i].len=v;G.solve(room())}},
-  pos:num(opening,'pos'),width:num(opening,'width'),oheight:num(opening,'height'),sill:num(opening,'sill'),
-  ilen:{get:()=>{const i=item();return{v:Math.hypot(i.a[0]-i.b[0],i.a[1]-i.b[1])}},set:v=>{const i=item(),l=Math.hypot(i.a[0]-i.b[0],i.a[1]-i.b[1]);i.b=[0,1].map(k=>i.a[k]+(i.b[k]-i.a[k])*v/l);(i.openings||[]).forEach(o=>G.fitOpening(i,o))}},
+  diag:{get:()=>{const r=room(),d=r.diags[sel.i];return{v:d.len||Math.hypot(r.pts[d.a][0]-r.pts[d.b][0],r.pts[d.a][1]-r.pts[d.b][1]),guess:!d.len}},set:v=>{room().diags[sel.i].len=v;fix(room())}},
+  before:beside(0),after:beside(1),width:num(opening,'width'),oheight:num(opening,'height'),sill:num(opening,'sill'),
+  ilen:{get:()=>{const i=item();return{v:Math.hypot(i.a[0]-i.b[0],i.a[1]-i.b[1])}},set:v=>{const i=item(),l=Math.hypot(i.a[0]-i.b[0],i.a[1]-i.b[1]);G.moveEnds(plan,i,['b'],(i.b[0]-i.a[0])*(v/l-1),(i.b[1]-i.a[1])*(v/l-1));(i.openings||[]).forEach(o=>G.fitOpening(i,o));fix()}},
   ithick:num(item,'thick'),iw:num(item,'w'),il:num(item,'l'),
 };
-const LIMIT={ithick:[.01,2],iw:[.05,50],il:[.05,50]};
+const LIMIT={ithick:[.01,2],wthick:[.01,2],iw:[.05,50],il:[.05,50]};
 function setValue(v){
-  const [lo,hi]=LIMIT[field]||[field==='pos'||field==='sill'?0:.001,200];
+  const [lo,hi]=LIMIT[field]||[/^(before|after|sill|piece.*)$/.test(field)?0:.001,200];
   if(!(v>=lo&&v<=hi)){toast(`Enter a length from ${fmt(lo)} to ${fmt(hi)}.`);return}
-  const f=field,r=room(),s=sel;begin();FIELDS[f].set(v);
+  const f=field,r=room(),s=sel,old=new Set(G.issues(plan).map(b=>b.key)),re=again;begin();fld(f).set(v);
   if(s.kind==='opening'){
-    const o=opening(),asked=o[{pos:'pos',width:'width',oheight:'height',sill:'sill'}[f]];G.fitOpening(host(),o);
-    if(f==='pos'&&o.pos<asked-.001)toast('Moved in so the opening fits this wall.');
-    if(f==='width'&&o.width<asked-.001)toast('Limited to the length of this wall.');
-    field={pos:'width',width:'oheight',oheight:o.type==='window'?'sill':null,sill:null}[f];
-  }else if(s.kind==='wall'){
+    const o=opening(),w=o.width;G.fitOpening(host(),o);
+    if(f==='width'){if(w>o.width+.001)toast('Limited to the length of this wall.');fix(r||null)}
+    field={before:'width',width:'after',after:'oheight',oheight:o.type==='window'?'sill':null,sill:null}[f];
+  }else if(f.startsWith('piece:')){
+    const n=G.parts(plan,host(),s.i||0).parts.findIndex(p=>p.m==null);field=n<0?null:'piece:'+n;
+  }else if(f==='wthick')field=r.walls[s.i].len?null:'len';
+  else if(s.kind==='wall'){
     shot={room:r.id,i:s.i};clearTimeout(shotTimer);shotTimer=setTimeout(()=>{shot=null;redraw()},450);
     const n=G.nextUnmeasured(r,s.i);
-    if(n>=0)select({kind:'wall',room:r.id,i:n},true);
+    if(re)select({kind:'check'},true);
+    else if(n>=0)select({kind:'wall',room:r.id,i:n},true);
     else{select({kind:'room',room:r.id},true);toast(`${r.name} measured: ${fmtA(G.area(r.pts))}`)}
     if(G.crosses(r.pts))toast('Two walls now cross. Check the last measurement, or press Undo.');
   }else if(s.kind==='diag')select({kind:'room',room:r.id},true);
   else if(f==='iw')field='il';
   else if(f!=='ilen')field=null;
   typing=false;commit();keepVisible();
+  const now=bad.find(b=>!old.has(b.key));if(now)toast('This does not fit the other measurements. Tap the red button to check it.');
 }
 const box=r=>r.pts.length===4&&r.walls.every(w=>w.axis);
 function onReading({mode,parts,result}){
   if(navigator.userActivation?.hasBeenActive!==false)navigator.vibrate?.(30);
+  readings.unshift({t:Date.now(),mode,v:result});readings.length=Math.min(readings.length,30);
+  if(dlg.open&&calc){calcReading(mode,result);return}
   if(dlg.open||draft){toast(fmt(result)+' received. Finish this step first, then measure again.');return}
-  if(mode===1){toast(`Angle ${result.toFixed(1)}° received. Angles are not used in plans.`);return}
+  if(mode===1){toast(`Angle ${result.toFixed(1)}° received. Open Site calculator to use an angle.`);return}
   if(mode===3||mode===4){                              // area and volume carry the separate readings
     const[a,b,h]=parts;if(!(a>0&&b>0))return;
     begin();let r=room();
-    if(r&&box(r)&&r.walls.every(w=>!w.len)){r.walls[0].len=r.walls[2].len=a;r.walls[1].len=r.walls[3].len=b;G.solve(r)}
+    if(r&&box(r)&&r.walls.every(w=>!w.len)){r.walls[0].len=r.walls[2].len=a;r.walls[1].len=r.walls[3].len=b;fix(r)}
     else{r=addRoom([[0,0],[a,0],[a,b],[0,b]],true);r.walls.forEach((w,i)=>{w.len=i%2?b:a})}
     if(mode===4&&h>0)r.height=h;
     tool='Select';select({kind:'room',room:r.id},true);commit();fit();toast(`${r.name} added: ${fmt(a)} by ${fmt(b)}`);return;
@@ -188,8 +217,9 @@ function addRoom(pts,place){
   const r=G.makeRoom(pts,roomName());
   if(place){const b=G.bounds(plan);if(b)G.move(r,b[2]-r.pts[0][0],b[1]+plan.wall-r.pts[0][1])}
   else{const[dx,dy]=G.snapRoom(r,plan,.25);G.move(r,dx,dy)}
-  plan.rooms.push(r);return r;
+  plan.rooms.push(r);joined(G.joinRoom(plan,r),r);return r;
 }
+function joined(list,r){if(list.length){fix(r);toast(`Joined to ${list.map(x=>x.name).join(' and ')}. They share one wall now.`)}}
 function finishRoom(pts){
   draft=null;tool='Select';
   if(Math.abs(G.area(pts))<.05){toast('That room is too small. Draw it a little bigger.');render();return}
@@ -213,25 +243,36 @@ const ACTIONS={
   type:e=>{field=e.dataset.f;typing=true;render();const i=panel.querySelector('.meas input');i.focus();i.select()},
   room:e=>select({kind:'room',room:e.dataset.id}),
   wall:e=>select({kind:'wall',room:sel.room,i:+e.dataset.i}),
-  opening:e=>select({kind:'opening',room:sel.room,item:sel.item,id:e.dataset.id}),
+  opening:e=>{const r=plan.rooms.find(x=>x.id===e.dataset.h);select({kind:'opening',...(r?{room:r.id}:{item:sel.item}),id:e.dataset.id})},
   diag:e=>select({kind:'diag',room:sel.room,i:+e.dataset.i}),
   close:()=>select(null),
   toroom:()=>select({kind:'room',room:sel.room}),
   towall:()=>select(room()?{kind:'wall',room:sel.room,i:opening().wall}:{kind:'item',item:sel.item}),
   measure:()=>{const n=G.nextUnmeasured(room(),-1);select({kind:'wall',room:sel.room,i:Math.max(n,0)})},
-  clear:()=>edit(()=>{room().walls[sel.i].len=null;G.solve(room());field='len'}),
+  clear:()=>edit(()=>{const w=room().walls[sel.i];w.len=null;delete w.sum;delete w.parts;fix(room());field='len'}),
+  thick:e=>{const v=+e.dataset.v;edit(()=>{if(room())setThick(v||0);else item().thick=v})},
+  centre:()=>centreLine(host(),sel.i||0),
+  separate:()=>{const n=room().name;edit(()=>G.separate(plan,sel.room));toast(n+' is separate now. Drag it to move it alone.')},
+  detach:()=>{edit(()=>{const i=item();i.fa=i.fb=true});toast('Both ends are detached. Drag a point to move it alone.')},
+  check:()=>{setTool('Select');select({kind:'check'})},
+  remeasure:e=>{if(e.dataset.item)select({kind:'item',item:e.dataset.item});else{select({kind:'wall',room:e.dataset.room,i:+e.dataset.i},true);again=true;render()}focusSel()},
+  okay:e=>edit(()=>{plan.okay.push(e.dataset.k)}),
+  outclear:e=>edit(()=>{delete plan.checks[e.dataset.k]}),
+  corner:()=>{const r=room(),i=sel.i;openCalc('corner',deg=>{edit(()=>{r.angles=r.angles.filter(g=>g.v!==i);if(Math.abs(deg-90)>.25){r.angles.push({v:i,deg});r.walls[i].axis=null}fix(r)});toast(`Corner set to ${deg.toFixed(1)}°.`)})},
+  square:()=>edit(()=>{const r=room(),i=sel.i,u=G.edge(r,i).u;r.angles=r.angles.filter(g=>g.v!==i);r.walls[i].axis=Math.abs(u[0])>Math.abs(u[1])?'h':'v';fix(r)}),
+  calc:()=>calcList(),
   door:()=>putOpening(host(),sel.i||0,'door'),window:()=>putOpening(host(),sel.i||0,'window'),
   hinge:()=>edit(()=>{opening().right=!opening().right}),swing:()=>edit(()=>{opening().outward=!opening().outward}),
-  delopening:()=>edit(()=>{const h=host(),o=opening();h.openings=h.openings.filter(x=>x!==o);select(h.pts?{kind:'wall',room:h.id,i:o.wall}:{kind:'item',item:h.id},true)}),
-  deldiag:()=>edit(()=>{const r=room();r.diags.splice(sel.i,1);G.solve(r);select({kind:'room',room:r.id},true)}),
-  delroom:()=>{const n=room().name;edit(()=>{plan.rooms=plan.rooms.filter(r=>r.id!==sel.room);select(null,true)});toast(n+' deleted. Press Undo to bring it back.')},
+  delopening:()=>edit(()=>{const h=host(),o=opening();G.forgetParts(plan,h,o.wall||0);h.openings=h.openings.filter(x=>x!==o);select(h.pts?{kind:'wall',room:h.id,i:o.wall}:{kind:'item',item:h.id},true)}),
+  deldiag:()=>edit(()=>{const r=room();r.diags.splice(sel.i,1);fix(r);select({kind:'room',room:r.id},true)}),
+  delroom:()=>{const n=room().name;edit(()=>{G.separate(plan,sel.room);plan.rooms=plan.rooms.filter(r=>r.id!==sel.room);select(null,true)});toast(n+' deleted. Press Undo to bring it back.')},
   delitem:()=>{edit(()=>{plan.items=plan.items.filter(i=>i.id!==sel.item);select(null,true)});toast('Deleted. Press Undo to bring it back.')},
   delgrid:()=>edit(()=>{plan.items=plan.items.filter(i=>i.type!=='grid');select(null,true)}),
   rotate:()=>edit(()=>{const i=item();i.rot=((i.rot||0)+90)%360}),turn:()=>edit(()=>{const i=item();i.rot=((i.rot||0)+15)%360}),
   flip:()=>edit(()=>{item().flip=!item().flip}),
   pickdiag:()=>{tool='Select';pick=[];field=null;render()},
   tool:e=>{if(dlg.open)dlg.close();if(e.dataset.c)chip[e.dataset.t]=+e.dataset.c;setTool(e.dataset.t)},
-  more:()=>show(`<div class="head"><h2>Tools</h2><button class="link" data-d="close">Close</button></div>${GROUPS.map(([h,l])=>`<h3>${h}</h3><div class="grid4">${l.map(n=>toolBtn(n)).join('')}</div>`).join('')}`),
+  more:()=>show(`<div class="head"><h2>Tools</h2><button class="link" data-d="close">Close</button></div><div class="row"><button data-d="calc">Site calculator</button><button data-d="check">Check plan</button></div>${GROUPS.map(([h,l])=>`<h3>${h}</h3><div class="grid4">${l.map(n=>toolBtn(n)).join('')}</div>`).join('')}`),
   chip:e=>{const i=+e.dataset.i;
     if(tool==='Grid'&&i===2){const g=G.gridFromWalls(plan);if(!g.length){toast('Draw a room first. The grid follows its walls.');return}edit(()=>{plan.items=plan.items.filter(x=>x.type!=='grid').concat(g)});setTool('Select');fit();return}
     chip[tool]=i;draft=null;render()},
@@ -249,36 +290,44 @@ panel.addEventListener('change',e=>{
   if(t.id==='istyle')edit(()=>{item().style=v});
   if(t.id==='isteps'){const n=Math.round(+v);if(n>=1&&n<=60)edit(()=>{item().steps=n});else{toast('Enter from 1 to 60 steps.');render()}}
   if(t.id==='unit')edit(()=>{plan.unit=v});
-  if(t.id==='thick'){const m=G.parse(v,plan.unit);if(m>=.01&&m<=2)edit(()=>{plan.wall=m});else{toast('Enter a wall thickness, for example '+fmt(.15)+'.');render()}}
+  if(t.id==='thick'){const m=G.parse(v,plan.unit);if(m>=.01&&m<=2)edit(()=>{plan.wall=m;fix()});else{toast('Enter a wall thickness, for example '+fmt(.15)+'.');render()}}
 });
 panel.addEventListener('submit',e=>{e.preventDefault();const v=G.parse(e.target.elements.v.value,plan.unit);if(Number.isFinite(v))setValue(v);else toast('Enter a length, for example '+fmt(3.45)+'.')});
 
 // ---- Side panel ----
 function meas(f,label,big,hint=true){
-  const live=field===f,{v,guess}=FIELDS[f].get(),none=v==null,s=none?'Not measured':(guess?'≈ ':'')+fmt(v),c=`meas ${live?'live':''} ${big?'big':''} ${s.length>9?'long':''}`;
+  const live=field===f,{v,guess}=fld(f).get(),none=v==null,s=none?'Not measured':(guess?'≈ ':'')+fmt(v),c=`meas ${live?'live':''} ${big?'big':''} ${s.length>8?'long':''}`;
   if(live&&typing)return`<form class="${c}"><label class="cap" for="v">${label}</label><div class="in"><input id="v" name="v" autocomplete="off" inputmode="${plan.unit==='ft'?'text':'decimal'}" value="${none?'':esc(fmt(v).replace(/ m?m$/,''))}"><button class="pri">Set</button></div></form>`;
   return`<div class="${c}"><div class="cap">${label}</div><div class="in"><button class="val ${guess||none?'guess':''}" data-a="live" data-f="${f}" aria-pressed="${live}">${s}</button><button class="out" data-a="type" data-f="${f}">Type</button></div>${live&&hint?`<p class="hint">${link==='on'?'Press the laser button to set this.':'Connect the laser to set this, or type it.'}</p>`:''}</div>`;
 }
 const head=(t,a='close',l='Close')=>`<div class="head"><h2>${t}</h2><button class="link" data-a="${a}">${l}</button></div>`;
 const li=(a,attr,l,r)=>`<li><button class="item" data-a="${a}" ${attr}><span>${l}</span><span>${r}</span></button></li>`;
 const fact=(l,r)=>`<li><div class="item"><span>${l}</span><span>${r}</span></div></li>`;
-const openList=l=>l.length?`<ul class="list">${l.map(o=>li('opening',`data-id="${esc(o.id)}"`,o.type==='door'?'Door':'Window',fmt(o.width))).join('')}</ul>`:'';
 const addOpen='<button data-a="door">Add door</button><button data-a="window">Add window</button>';
+const thickRow=v=>`<div class="chips3" role="group" aria-label="Common wall thicknesses">${[.1,.15,.2,.23,.3].map(t=>`<button data-a="thick" data-v="${t}" aria-pressed="${Math.abs(v-t)<.0005}">${fmt(t).replace(/ m?m$/,'')}</button>`).join('')}</div>`;
+const pieces=(h,w)=>{                                   // the wall broken at each door and window
+  const q=G.parts(plan,h,w);if(!q.ops.length)return'';
+  return`<div class="sec"><h3>Between the openings</h3>${q.parts.map((p,k)=>meas('piece:'+k,k===0?'From the left corner':k===q.ops.length?'To the right corner':'Between the openings')+(q.ops[k]?`<div class="gap">${li2(q.ops[k])}</div>`:'')).join('')}</div>`;
+};
+const li2=x=>`<button class="item" data-a="opening" data-id="${esc(x.o.id)}" data-h="${esc(x.h.id)}"><span>${x.o.type==='door'?'Door':'Window'}</span><span>${fmt(x.o.width)} wide</span></button>`;
+const alerts=l=>l.map(b=>`<p class="warn">${esc(b.text)}</p>`).join('');
 const layers=()=>`<div class="sec layers"><h3>Show on the drawing</h3>${[['shade','Shadows'],['centre','Centre lines'],['dims','Grid and dimensions'],['furniture','Furniture'],['contours','Site contours']].map(([k,n])=>`<label>${n}<input type="checkbox" data-show="${k}" ${plan.show[k]?'checked':''}></label>`).join('')}</div>`;
-function warning(r){
-  const m=G.mismatch(r);if(m<.004)return'';
-  return`<p class="warn">These measurements do not fit together. The drawing is off by up to ${fmt(m)}. ${r.diags.some(d=>d.len)?'Measure the walls and diagonals again.':'If the corners are not square, measure a diagonal. If they are, measure the walls again.'}</p>`;
+function checkHTML(){
+  const wallName=w=>{if(w.item)return'inside wall';const r=plan.rooms.find(x=>x.id===w.room);return`${esc(r.name)}, wall ${w.i+1}`},out=G.outside(plan),todo=plan.rooms.map(r=>[r,r.walls.filter(w=>!w.len).length]).filter(x=>x[1]);
+  return head('Check plan')+(bad.length?bad.map(b=>`<div class="issue"><p class="warn">${esc(b.text)}</p><div class="col">${b.walls.slice(0,4).map(w=>`<button class="pri" data-a="remeasure" ${w.item?`data-item="${esc(w.item)}"`:`data-room="${esc(w.room)}" data-i="${w.i}"`}>Measure ${wallName(w)} again</button>`).join('')}<button data-a="okay" data-k="${esc(b.key)}">It is correct as it is</button></div></div>`).join(''):`<p>${plan.rooms.length?'Everything measured so far fits together.':'Draw and measure a room first.'}</p>`)+
+    (todo.length?`<div class="sec"><h3>Not measured yet</h3><ul class="list">${todo.map(([r,n])=>li('room',`data-id="${esc(r.id)}"`,esc(r.name),`${n} ${n===1?'wall':'walls'}`)).join('')}</ul></div>`:'')+
+    (out.length?`<div class="sec"><h3>Prove it from outside</h3><p class="note">Measure the whole building from outside. If it matches, the rooms and the walls between them are right.</p>${out.map(o=>meas('out:'+o.key,esc(o.name[0].toUpperCase()+o.name.slice(1))+`, should be ${fmt(o.want)}`)+(o.len?`<p class="note">${Math.abs(o.len-o.want)<=.015?'Matches the plan.':`Differs by ${Math.round(Math.abs(o.len-o.want)*1000)} mm.`} <button class="link" data-a="outclear" data-k="${esc(o.key)}">Clear</button></p>`:'')).join('')}</div>`:'');
 }
 function planHTML(){
   const total=plan.rooms.reduce((s,x)=>s+G.area(x.pts),0);
-  const set=`<div class="row"><div class="field"><label for="unit">Units</label><select id="unit"><option value="m">Metres</option><option value="mm">Millimetres</option><option value="ft">Feet and inches</option></select></div><div class="field"><label for="thick">Room walls</label><input id="thick" value="${esc(fmt(plan.wall))}" autocomplete="off"></div></div>`;
-  if(!plan.rooms.length&&!plan.items.length)return`<div class="head"><h2>Draw your first room</h2></div><p class="note">Sketch the rough shape. Each wall takes its true length when you measure it.</p><div class="row"><button class="pri" data-a="tool" data-t="Room" data-c="0">Rectangle</button><button data-a="tool" data-t="Room" data-c="1">Other shape</button></div>${set}`;
-  return`<div class="head"><h2>${plan.rooms.length} ${plan.rooms.length===1?'room':'rooms'}</h2><strong>${fmtA(total)}</strong></div>${plan.rooms.length?`<ul class="list">${plan.rooms.map((x,i)=>{const left=x.walls.filter(w=>!w.len).length;return li('room',`data-id="${esc(x.id)}"`,`<span class="no">${i+1}</span>${esc(x.name)}`,left?`${left} to measure`:fmtA(G.area(x.pts)))}).join('')}</ul>`:''}${set}${layers()}`;
+  const set=`<div class="row"><div class="field"><label for="unit">Units</label><select id="unit"><option value="m">Metres</option><option value="mm">Millimetres</option><option value="ft">Feet and inches</option></select></div><div class="field"><label for="thick">All walls</label><input id="thick" value="${esc(fmt(plan.wall))}" autocomplete="off"></div></div>`;
+  if(!plan.rooms.length&&!plan.items.length)return`<div class="head"><h2>Draw your first room</h2></div><p class="note">Sketch the rough shape. Each wall takes its true length when you measure it.</p><div class="row"><button class="pri" data-a="tool" data-t="Room" data-c="0">Rectangle</button><button data-a="tool" data-t="Room" data-c="1">Other shape</button></div>${set}<button data-a="calc">Site calculator</button>`;
+  return`<div class="head"><h2>${plan.rooms.length} ${plan.rooms.length===1?'room':'rooms'}</h2><strong>${fmtA(total)}</strong></div>${plan.rooms.length?`<ul class="list">${plan.rooms.map((x,i)=>{const left=x.walls.filter(w=>!w.len).length;return li('room',`data-id="${esc(x.id)}"`,`<span class="no">${i+1}</span>${esc(x.name)}`,left?`${left} to measure`:fmtA(G.area(x.pts)))}).join('')}</ul>`:''}<div class="row"><button class="${bad.length?'red':''}" data-a="check">${bad.length?`${bad.length} to check`:'Check plan'}</button><button data-a="calc">Site calculator</button></div>${set}${layers()}`;
 }
 function itemHTML(){
   const i=item(),del='<button class="link del" data-a="delitem">Delete</button>',rot='<div class="row"><button data-a="rotate">Turn 90°</button><button data-a="turn">Turn 15°</button></div>',drag='<p class="note">Drag it on the plan to move it.</p>';
-  if(i.type==='wall')return head('Wall')+meas('ilen','Length',true)+`<div class="row">${addOpen}</div>`+meas('ithick','Thickness')+openList(i.openings)+drag+del;
-  if(i.type==='line')return head(i.style==='centre'?'Centre line':'Line')+meas('ilen','Length',true)+`<div class="field"><label for="istyle">Style</label><select id="istyle">${[['thin','Thin'],['thick','Thick'],['dashed','Dashed'],['centre','Centre line']].map(([v,n])=>`<option value="${v}" ${v===i.style?'selected':''}>${n}</option>`).join('')}</select></div>`+drag+del;
+  if(i.type==='wall')return head('Wall')+meas('ilen','Length',true)+`<div class="row">${addOpen}</div>`+pieces(i,0)+meas('ithick','Thickness')+thickRow(i.thick)+`<div class="row"><button data-a="centre">Centre line</button><button data-a="detach">Detach ends</button></div>`+'<p class="note">Drag a red point to move one end. Drag the middle to move the wall.</p>'+del;
+  if(i.type==='line')return head(i.style==='centre'?'Centre line':'Line')+meas('ilen','Length',true)+`<div class="field"><label for="istyle">Style</label><select id="istyle">${[['thin','Thin'],['thick','Thick'],['dashed','Dashed'],['centre','Centre line']].map(([v,n])=>`<option value="${v}" ${v===i.style?'selected':''}>${n}</option>`).join('')}</select></div><div class="row"><button data-a="detach">Detach ends</button></div>`+drag+del;
   if(i.type==='dim')return head('Dimension')+`<ul class="list">${fact('Length',fmt(Math.hypot(i.a[0]-i.b[0],i.a[1]-i.b[1])))}</ul>`+drag+del;
   if(i.type==='grid')return head('Grid line '+D.gridNames(plan).get(i.id))+'<p class="note">Drag it to move it. The letters and numbers stay in order.</p><div class="row"><button data-a="delgrid">Delete whole grid</button></div>'+del;
   if(i.type==='section')return head('Section '+esc(i.label))+`<div class="field"><label for="ilabel">Letter</label><input id="ilabel" maxlength="3" autocomplete="off" value="${esc(i.label)}"></div><div class="row"><button data-a="flip">Look the other way</button></div>`+del;
@@ -288,27 +337,28 @@ function itemHTML(){
 function panelHTML(){
   if(!exists()){return small.matches&&tool!=='Select'?'':planHTML()}
   const r=room(),wide=small.matches?'':layers();
+  if(sel.kind==='check')return checkHTML();
   if(sel.kind==='item')return itemHTML()+wide;
   if(sel.kind==='wall'){
     const n=r.walls.length,w=r.walls[sel.i],next=G.nextUnmeasured(r,sel.i);
-    return head(`${esc(r.name)}, wall ${sel.i+1} of ${n}`,'toroom','Room')+meas('len','Length, inside the room',true)+warning(r)+
+    return head(`${esc(r.name)}, wall ${sel.i+1} of ${n}`,'toroom','Room')+alerts(issuesOf('wall',sel.i))+meas('len','Length, inside the room',true)+
       `<div class="row">${addOpen}${small.matches?`<button class="pri" data-a="wall" data-i="${(sel.i+1)%n}">Next wall</button>`:''}</div>`+
       (small.matches?'':`<div class="row"><button class="pri" data-a="wall" data-i="${(sel.i+1)%n}">Next wall</button></div>`)+
-      openList(r.openings.filter(o=>o.wall===sel.i))+(w.len?`<button class="link" data-a="clear">Clear this measurement</button>`:'')+wide;
+      pieces(r,sel.i)+`<div class="sec">`+meas('wthick',w.thick?'Thickness, this wall only':'Thickness, same as all walls')+thickRow(w.thick||plan.wall)+(w.thick?'<button class="link" data-a="thick" data-v="0">Same as all walls</button>':'')+`</div><div class="sec"><ul class="list">${fact('Corner at the left end',G.cornerAngle(r,sel.i).toFixed(1)+'°')}</ul><div class="row"><button data-a="corner">Measure corner</button>${r.angles.some(g=>g.v===sel.i)||!w.axis?'<button data-a="square">Make straight</button>':'<button data-a="centre">Centre line</button>'}</div></div>`+(w.len?`<button class="link" data-a="clear">Clear this measurement</button>`:'')+wide;
   }
   if(sel.kind==='opening'){
     const o=opening(),d=o.type==='door';
-    return head(d?'Door':'Window','towall','Wall')+meas('pos','From the left corner'+(r?', facing the wall from inside':''))+meas('width','Width')+meas('oheight','Height')+(d?'':meas('sill','Sill height from the floor'))+
+    return head(d?'Door':'Window','towall','Wall')+meas('before',`Wall to the left${r?', seen from inside':''}`)+meas('width','Width')+meas('after','Wall to the right')+meas('oheight','Height')+(d?'':meas('sill','Sill height from the floor'))+
       (d&&o.style!=='sliding'?`<div class="row">${o.style==='single'?'<button data-a="hinge">Other hinge</button>':''}<button data-a="swing">Other side</button></div>`:'')+`<p class="note">Drag it along the wall to move it.</p><button class="link del" data-a="delopening">Delete ${o.type}</button>`;
   }
-  if(sel.kind==='diag')return head('Diagonal','toroom',esc(r.name))+meas('diag','Corner to corner',true)+warning(r)+`<p class="note">Once this is measured, the corners follow your measurements instead of staying square.</p><button class="link del" data-a="deldiag">Delete diagonal</button>`;
+  if(sel.kind==='diag')return head('Diagonal','toroom',esc(r.name))+meas('diag','Corner to corner',true)+`<p class="note">Once this is measured, the corners follow your measurements instead of staying square.</p><button class="link del" data-a="deldiag">Delete diagonal</button>`;
   const left=r.walls.filter(w=>!w.len).length;
-  return head(esc(r.name))+warning(r)+
+  return head(esc(r.name))+alerts(bad.filter(b=>b.walls.some(w=>w.room===r.id)))+
     `<div class="row"><button class="${left?'pri':''}" data-a="measure">${left?`Measure ${left} ${left===1?'wall':'walls'}`:'Check walls'}</button>${r.pts.length>3?'<button data-a="pickdiag">Add diagonal</button>':''}</div>`+
     meas('height','Ceiling height')+
     `<div class="field"><label for="rname">Room name</label><input id="rname" list="names" maxlength="60" autocomplete="off" value="${esc(r.name)}"><datalist id="names">${NAMES.map(x=>`<option>${x}</option>`).join('')}</datalist></div>
     <ul class="list">${fact('Area',fmtA(G.area(r.pts)))}${fact('Perimeter',fmt(G.perimeter(r)))}${r.diags.map((d,i)=>li('diag',`data-i="${i}"`,`Diagonal ${d.a+1} to ${d.b+1}`,d.len?fmt(d.len):'Not measured')).join('')}</ul>
-    <p class="note">Drag the room on the plan to place it. It snaps to the rooms beside it.</p><button class="link del" data-a="delroom">Delete room</button>`+wide;
+    ${G.group(plan,r.id).length>1?'<div class="row"><button data-a="separate">Separate this room</button></div><p class="note">Joined rooms move together. Drag a white point to move one corner.</p>':'<p class="note">Drag the room next to another and they join into one wall. Drag a white point to move one corner.</p>'}<button class="link del" data-a="delroom">Delete room</button>`+wide;
 }
 
 // ---- Drawing ----
@@ -324,14 +374,25 @@ function drawView(){
   const beam=(a,b,s,n)=>{line([a,b],RED,3);dot(a);dot(b);const p=S(a),q=S(b);let t=Math.atan2(q[1]-p[1],q[0]-p[0]);while(t>Math.PI/2-.01)t-=Math.PI;while(t<-Math.PI/2-.01)t+=Math.PI;pill([(p[0]+q[0])/2-n[0]*19,(p[1]+q[1])/2-n[1]*19],s,t)};
   for(const r of plan.rooms)r.diags.forEach((d,i)=>{const on=sel?.kind==='diag'&&sel.room===r.id&&sel.i===i;line([r.pts[d.a],r.pts[d.b]],on?RED:'#777',on?2.5:1,[5,5])});
   const r=room(),i=item();
-  if(sel?.kind==='room'&&r)line(r.pts,RED,1.5,[7,5],true);
+  for(const b of bad)for(const w of b.walls){
+    const h=w.item?plan.items.find(x=>x.id===w.item):plan.rooms.find(x=>x.id===w.room);if(!h)continue;const e=G.hostEdge(h,{wall:w.i||0}),t=G.hostThick(h,plan,{wall:w.i||0})/2,m=S([(e.a[0]+e.b[0])/2+e.out[0]*t,(e.a[1]+e.b[1])/2+e.out[1]*t]);
+    line([e.a,e.b],RED,4,[10,5]);c.beginPath();c.arc(...m,10,0,7);c.fillStyle=RED;c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.stroke();c.fillStyle='#fff';c.font='bold 14px "Helvetica Neue",Helvetica,Arial,sans-serif';c.textAlign='center';c.fillText('!',m[0],m[1]+5);
+  }
+  if(sel?.kind==='room'&&r){line(r.pts,RED,1.5,[7,5],true);r.pts.forEach(p=>dot(p,6,'#fff',RED))}
+  if(tool==='Explode'){
+    for(const x of plan.items)if(x.type==='wall'||x.type==='line')for(const k of['a','b'])if(G.node(plan,x,k).length>1||G.restsOn(plan,x,k))dot(x[k],6);
+    for(const j of plan.joins){const a=plan.rooms.find(x=>x.id===j.a),e=a&&G.edge(a,j.ai);if(e){const t=G.hostThick(a,plan,{wall:j.ai})/2;dot([(e.a[0]+e.b[0])/2+e.out[0]*t,(e.a[1]+e.b[1])/2+e.out[1]*t],8)}}
+  }
   if(sel?.kind==='wall'&&r){const e=G.edge(r,sel.i);beam(e.a,e.b,(r.walls[sel.i].len?'':'≈ ')+fmt(G.wallLength(r,sel.i)),e.out)}
-  if(sel?.kind==='opening'&&opening())line(G.openingShape(host(),opening(),G.hostThick(host(),plan)).rect,RED,2.5,[],true);
+  if(sel?.kind==='opening'&&opening())line(G.openingShape(host(),opening(),G.hostThick(host(),plan,opening())).rect,RED,2.5,[],true);
   if(sel?.kind==='item'&&i){
     if(G.isSeg(i)){const e=G.hostEdge({pts:[i.a,i.b]},{wall:0});if(i.type==='wall'||i.type==='line')beam(i.a,i.b,fmt(e.len),e.out);else{line([i.a,i.b],RED,2);dot(i.a);dot(i.b)}}
     else if(G.isBox(i))line(G.boxPts(i),RED,2,[],true);
     else if(i.type==='grid'){const f=D.gridFrame(plan),q=74/cam.k;line(i.axis==='v'?[[i.at,f[1]-q+12/cam.k],[i.at,f[3]+30/cam.k]]:[[f[0]-q+12/cam.k,i.at],[f[2]+30/cam.k,i.at]],RED,2)}
     else{const p=S(i.p);c.strokeStyle=RED;c.lineWidth=2;c.beginPath();c.arc(...p,16,0,7);c.stroke()}
+  }
+  if(mark){                                             // square: joins a point, cross: lands on a wall
+    const m=S(mark),q=8;c.strokeStyle=RED;c.lineWidth=2.5;c.beginPath();if(mark.kind==='end')c.rect(m[0]-q,m[1]-q,2*q,2*q);else{c.moveTo(m[0]-q,m[1]-q);c.lineTo(m[0]+q,m[1]+q);c.moveTo(m[0]+q,m[1]-q);c.lineTo(m[0]-q,m[1]+q)}c.stroke();
   }
   if(shot){const q=plan.rooms.find(x=>x.id===shot.room);if(q){const e=G.edge(q,shot.i);line([e.a,e.b],RED,4)}}
   if(pick&&r)r.pts.forEach((p,k)=>dot(p,9,pick.includes(k)?RED:'#fff',pick.includes(k)?'#fff':'#000'));
@@ -357,6 +418,7 @@ function options(){
   return`<div class="tooltip"><strong>${tip}</strong>${chips?`<span class="chips">${chips}</span>`:''}<button class="done" data-a="cancel">Done</button></div>`;
 }
 function render(){
+  bad=G.issues(plan);const ck=$('#check');ck.hidden=!bad.length||!!pick;ck.textContent=`${bad.length} to check`;
   $('#planname').textContent=plan.name;document.title=plan.name+' - Plan Maker';
   $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length;$('#export').disabled=!G.bounds(plan);
   view.classList.toggle('draw',tool!=='Select'||!!pick);view.setAttribute('aria-label',`Floor plan with ${plan.rooms.length} ${plan.rooms.length===1?'room':'rooms'}`);
@@ -399,7 +461,7 @@ function itemDist(i,p){
 }
 function hit(x,y){
   const p=W(x,y),near=px=>px/cam.k;let best=null,bd=Infinity;
-  for(const h of G.hosts(plan))for(const o of h.openings){const t=G.hostThick(h,plan),m=G.openingShape(h,o,t).mid,d=G.segDist(p,...m);if(d<Math.max(near(14),t/2)&&d<bd){bd=d;best={kind:'opening',[h.pts?'room':'item']:h.id,id:o.id}}}
+  for(const h of G.hosts(plan))for(const o of h.openings){const t=G.hostThick(h,plan,o),m=G.openingShape(h,o,t).mid,d=G.segDist(p,...m);if(d<Math.max(near(14),t/2)&&d<bd){bd=d;best={kind:'opening',[h.pts?'room':'item']:h.id,id:o.id}}}
   if(best)return best;
   for(const i of plan.items)if(!G.isBox(i)){const d=itemDist(i,p)+(i.type==='grid'||i.style==='centre'?near(5):0);if(d<near(16)&&d<bd){bd=d;best={kind:'item',item:i.id}}}
   for(const r of plan.rooms)r.walls.forEach((_,i)=>{const e=G.edge(r,i),d=G.segDist(p,e.a,e.b)-(sel?.room===r.id?near(3):0);if(d<near(18)&&d<bd){bd=d;best={kind:'wall',room:r.id,i}}});
@@ -415,11 +477,11 @@ function snapCorner(p){
   return q;
 }
 // Snaps to corners and line ends, then keeps lines straight, then lands on walls.
-function snap(p,from){
-  const segs=G.segments(plan),t=16/cam.k;let best=null,bd=t;
+function snap(p,from,not){
+  mark=null;const segs=not?G.segments({...plan,items:plan.items.filter(i=>!not.has(i))}):G.segments(plan),t=18/cam.k;let best=null,bd=t;
   const ends=[...segs.flat(),...plan.rooms.flatMap(r=>G.outer(r,plan.wall))];
   for(const c of ends){const d=Math.hypot(c[0]-p[0],c[1]-p[1]);if(d<bd){bd=d;best=c}}
-  if(best)return[...best];
+  if(best){mark=[...best];mark.kind='end';return[...best]}
   let q=[...p],ax=-1;
   if(from){const dx=Math.abs(p[0]-from[0]),dy=Math.abs(p[1]-from[1]);if(dy<dx*.15){q[1]=from[1];ax=0}else if(dx<dy*.15){q[0]=from[0];ax=1}}
   bd=12/cam.k;let r=q;
@@ -429,16 +491,47 @@ function snap(p,from){
     else{const x=b[0]-a[0],y=b[1]-a[1],s=((q[0]-a[0])*x+(q[1]-a[1])*y)/(x*x+y*y);if(s<0||s>1)continue;c=[a[0]+x*s,a[1]+y*s]}
     const d=Math.hypot(c[0]-q[0],c[1]-q[1]);if(d<bd){bd=d;r=c}
   }
+  if(r!==q){mark=[...r];mark.kind='on'}
   return r;
 }
 function grab(p){                                      // what a drag would move
   if(tool!=='Select'||pick)return null;
-  if(sel?.kind==='opening'&&opening()&&G.segDist(p,...G.openingShape(host(),opening(),G.hostThick(host(),plan)).mid)<26/cam.k)return'opening';
+  const i=item(),r=room(),near=q=>Math.hypot(q[0]-p[0],q[1]-p[1])*cam.k<20;
+  if(sel?.kind==='item'&&i&&G.isSeg(i))for(const k of['b','a'])if(near(i[k]))return'end:'+k;
+  if(r&&(sel.kind==='room'||sel.kind==='wall')){const v=r.pts.findIndex((q,n)=>(sel.kind==='room'||n===sel.i||n===(sel.i+1)%r.pts.length)&&near(q));if(v>=0)return'corner:'+v}
+  if(sel?.kind==='opening'&&opening()&&G.segDist(p,...G.openingShape(host(),opening(),G.hostThick(host(),plan,opening())).mid)<26/cam.k)return'opening';
   if(sel?.kind==='item'&&item()&&itemDist(item(),p)<24/cam.k)return'item';
   if(room()&&sel.kind!=='opening'&&G.inside(p,room().pts))return'room';
   return null;
 }
+// Everything a joined group of rooms carries with it when it is dragged.
+function taken(r){
+  const g=G.group(plan,r.id),outs=g.map(x=>G.outer(x,plan.wall)),inr=p=>outs.some(o=>G.inside(p,o)||o.some((c,k)=>G.segDist(p,c,o[(k+1)%o.length])<.01)),list=[];
+  const add=(get,set)=>{const s=get();list.push({put:d=>set([s[0]+d[0],s[1]+d[1]])})};
+  for(const x of g)x.pts.forEach((_,i)=>add(()=>x.pts[i],v=>{x.pts[i]=v}));
+  for(const i of plan.items){
+    if(i.type==='line'&&i.style==='centre'){const m=[(i.a[0]+i.b[0])/2,(i.a[1]+i.b[1])/2];if(inr(m))for(const k of['a','b'])add(()=>i[k],v=>{i[k]=v});continue}
+    for(const k of['a','b','p'])if(i[k]&&inr(i[k]))add(()=>i[k],v=>{i[k]=v});
+  }
+  return list;
+}
+function dragCorner(r,v,p){                             // moves one corner; only the two walls that meet there change
+  const n=r.pts.length,a=(v+n-1)%n,b=(v+1)%n,t=12/cam.k,q=[...p];mark=null;
+  for(const k of[0,1])for(const o of[r.pts[a],r.pts[b]])if(Math.abs(p[k]-o[k])<t){q[k]=o[k];break}
+  if(Math.hypot(q[0]-r.pts[a][0],q[1]-r.pts[a][1])<.1||Math.hypot(q[0]-r.pts[b][0],q[1]-r.pts[b][1])<.1)return;
+  const was=r.pts[v];r.pts[v]=q;if(G.crosses(r.pts)||G.area(r.pts)<.05){r.pts[v]=was;return}
+  for(const i of[a,v]){const w=r.walls[i],e=G.edge(r,i);if(w.len)ges.lost=true;w.len=null;delete w.sum;delete w.parts;w.axis=Math.abs(e.u[1])<1e-6?'h':Math.abs(e.u[0])<1e-6?'v':null;for(const o of r.openings)if(o.wall===i)G.fitOpening(r,o)}
+  r.angles=r.angles.filter(g=>g.v!==v&&g.v!==a&&g.v!==b);for(const d of r.diags)if(d.a===v||d.b===v)d.len=null;
+}
+function dropped(g){
+  if(g.g==='room')for(const x of G.group(plan,sel.room))joined(G.joinRoom(plan,x),x);
+  if(g.g.startsWith('corner:')){fix(room());if(g.lost)toast('Two walls changed, so they need measuring again.')}
+  if(g.g.startsWith('end:')&&['wall','line'].includes(item().type)){const m=mark;G.node(plan,item(),g.g[4]).forEach(([o,k])=>G.rejoin(plan,o,k));if(m?.kind==='end')toast('Joined.')}
+  mark=null;
+}
+const focusSel=()=>{const r=room();if(r){keepVisible()}redraw()};
 view.addEventListener('pointerdown',e=>{
+  $('#toast').classList.remove('on');
   if(e.button>1)return;view.setPointerCapture(e.pointerId);const q=at(e);ptr.set(e.pointerId,q);
   if(document.activeElement?.closest?.('#panel'))document.activeElement.blur();
   if(ptr.size===2){
@@ -460,15 +553,21 @@ view.addEventListener('pointermove',e=>{
   }
   if(!ges.far&&Math.hypot(q[0]-ges.q[0],q[1]-ges.q[1])<7)return;
   ges.far=true;
-  if(ges.type==='maybe'){begin();ges.type='move';ges.pts=room()?.pts.map(p=>[...p]);ges.pos=opening()?.pos;ges.a=W(...ges.q)}
+  if(ges.type==='maybe'){begin();ges.type='move';if(ges.g==='room')ges.take=taken(room());ges.pts=room()?.pts.map(p=>[...p]);ges.pos=opening()?.pos;ges.a=W(...ges.q)}
   if(ges.type==='pan'){cam.x-=(q[0]-ges.last[0])/cam.k;cam.y-=(q[1]-ges.last[1])/cam.k}
   if(ges.type==='rect'){const a=W(...ges.q),b=W(...q);draft={rect:true,pts:[a,[b[0],a[1]],b,[a[0],b[1]]]}}
   if(ges.type==='two'){const a=draft?.two&&!ges.own?draft.a:(ges.own=true,snap(W(...ges.q)));draft={two:true,a,b:snap(W(...q),a)}}
   if(ges.type==='move'){
     const d=[(q[0]-ges.q[0])/cam.k,(q[1]-ges.q[1])/cam.k];
-    if(ges.g==='room'){const r=room();r.pts=ges.pts.map(p=>[p[0]+d[0],p[1]+d[1]]);G.move(r,...G.snapRoom(r,plan,12/cam.k))}
-    if(ges.g==='item')G.moveItem(item(),(q[0]-ges.last[0])/cam.k,(q[1]-ges.last[1])/cam.k);
-    if(ges.g==='opening'){const o=opening(),u=G.hostEdge(host(),o).u;o.pos=ges.pos+d[0]*u[0]+d[1]*u[1];G.fitOpening(host(),o)}
+    if(ges.g==='room'){
+      const r=room();ges.take.forEach(t=>t.put(d));const x=G.snapRoom(r,plan,14/cam.k);if(x[0]||x[1])ges.take.forEach(t=>t.put([d[0]+x[0],d[1]+x[1]]));
+    }
+    if(ges.g==='item'){const i=item(),v=[(q[0]-ges.last[0])/cam.k,(q[1]-ges.last[1])/cam.k];i.type==='wall'||i.type==='line'?G.moveEnds(plan,i,['a','b'],...v):G.moveItem(i,...v)}
+    if(ges.g.startsWith('end:')){
+      const i=item(),k=ges.g[4],n=i.type==='wall'||i.type==='line'?G.node(plan,i,k):[[i,k]],o=i[k==='a'?'b':'a'],t=snap(W(...q),o,new Set(n.map(x=>x[0])));if(Math.hypot(t[0]-o[0],t[1]-o[1])>.05)G.moveEnds(plan,i,[k],t[0]-i[k][0],t[1]-i[k][1]);
+    }
+    if(ges.g.startsWith('corner:'))dragCorner(room(),+ges.g.slice(7),W(...q));
+    if(ges.g==='opening'){const o=opening(),u=G.hostEdge(host(),o).u;o.pos=ges.pos+d[0]*u[0]+d[1]*u[1];G.fitOpening(host(),o);G.forgetParts(plan,host(),o.wall||0)}
   }
   ges.last=q;redraw();
 });
@@ -476,8 +575,8 @@ function up(e){
   if(!ptr.delete(e.pointerId))return;const g=ges;
   if(g?.type==='pinch'){if(!ptr.size)ges=null;return}
   if(ptr.size)return;ges=null;if(!g)return;
-  if(e.type==='pointercancel'){if(g.type==='move')commit();if(draft?.rect||draft?.b){draft=null;render()}return}
-  if(g.type==='move'){commit();return}
+  if(e.type==='pointercancel'){mark=null;if(g.type==='move'){dropped(g);commit()}if(draft?.rect||draft?.b){draft=null;render()}return}
+  if(g.type==='move'){dropped(g);commit();return}
   if(g.type==='rect'){const p=g.far&&draft?draft.pts:(()=>{const[x,y]=W(...g.q);return[[x,y],[x+4,y],[x+4,y+3],[x,y+3]]})();finishRoom(p);return}
   if(g.type==='two'){
     if(g.far&&draft?.b){twoPoint(draft.a,draft.b);return}
@@ -512,6 +611,28 @@ document.addEventListener('keydown',e=>{
 });
 
 // ---- Dialogs, files ----
+function openCalc(id,apply){calc={id,v:{},f:0,typing:false,apply};calcView()}
+function calcList(){
+  calc=null;const g=[...new Set(PM.calc.CALCS.map(c=>c.group))];
+  show(`<div class="head"><h2>Site calculator</h2><button class="link" data-d="close">Close</button></div><p class="note">Use the laser or type. Pick what you need to find.</p>${g.map(n=>`<h3>${n}</h3><ul class="list">${PM.calc.CALCS.filter(c=>c.group===n).map(c=>`<li><button class="item" data-d="pickcalc" data-id="${c.id}"><span>${c.name}</span></button></li>`).join('')}</ul>`).join('')}`);
+}
+const calcFmt=(r)=>r.type==='len'?fmt(r.v):r.type==='deg'?r.v.toFixed(1)+'°':r.type==='area'?fmtA(r.v):esc(r.v);
+function calcView(){
+  const c=PM.calc.find(calc.id),full=c.fields.every(f=>calc.v[f.id]>0),res=full?c.run(calc.v):null;
+  show(`<div class="head"><h2>${c.name}</h2><button class="link" data-d="${calc.apply?'close':'calc'}">${calc.apply?'Cancel':'All'}</button></div><p>${c.about}</p>
+  <svg class="pic" viewBox="0 0 165 118" aria-hidden="true"><path d="${c.pic.path}"/><path class="d" d="${c.pic.dash}"/>${c.pic.at.map(([t,x,y])=>`<text x="${x}" y="${y}">${t}</text>`).join('')}</svg>
+  ${c.fields.map((f,i)=>{const v=calc.v[f.id],live=calc.f===i,s=v>0?f.type==='deg'?v.toFixed(1)+'°':fmt(v):'Not measured';return live&&calc.typing?`<form id="cform" class="meas live"><label class="cap" for="cv">${f.label}</label><div class="in"><input id="cv" autocomplete="off" inputmode="${plan.unit==='ft'&&f.type==='len'?'text':'decimal'}" value="${v>0?esc(s.replace(/ m?m$|°/,'')):''}"><button class="pri">Set</button></div></form>`:`<div class="meas ${live?'live':''}"><div class="cap">${f.label}</div><div class="in"><button class="val ${v>0?'':'guess'}" data-d="cf" data-i="${i}">${s}</button><button class="out" data-d="ctype" data-i="${i}">Type</button></div></div>`}).join('')}
+  ${res===null?`<p class="note">${link==='on'?'Press the laser button for each one.':'Connect the laser or type each one.'}</p>`:typeof res==='string'?`<p class="warn">${res}</p>`:`<div class="answer"><div class="cap">${res[0].name}</div><strong>${calcFmt(res[0])}</strong></div><ul class="list">${res.slice(1).map(r=>fact(r.name,calcFmt(r))).join('')}</ul>${calc.apply&&c.apply?'<button class="pri wide" data-d="capply">Use for this corner</button>':''}`}`);
+  if(calc.typing){const i=$('#cv');i.focus();i.select()}
+}
+function calcSet(v){
+  const c=PM.calc.find(calc.id),f=c.fields[calc.f];if(!(v>0)||(f.type==='deg'&&v>=180)){toast('Enter a value above zero.');return}
+  calc.v[f.id]=v;calc.typing=false;const n=c.fields.findIndex(x=>!(calc.v[x.id]>0));if(n>=0)calc.f=n;else calc.f=-1;calcView();
+}
+function calcReading(mode,v){
+  const f=PM.calc.find(calc.id).fields[calc.f];if(!f)return;if((mode===1)!==(f.type==='deg')){const p=dlg.querySelector('.note');if(p)p.textContent=f.type==='deg'?'This one needs an angle. Switch the laser to angle mode.':'This one needs a length. Switch the laser to distance mode.';return}
+  calcSet(v);
+}
 function show(html){dlg.innerHTML=html;if(!dlg.open)dlg.showModal()}
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
 function plansDialog(){
@@ -536,6 +657,10 @@ async function give(data,ext,type){
 }
 const DLG={
   close:()=>dlg.close(),
+  calc:calcList,pickcalc:b=>openCalc(b.dataset.id),cf:b=>{calc.f=+b.dataset.i;calc.typing=false;calcView()},ctype:b=>{calc.f=+b.dataset.i;calc.typing=true;calcView()},
+  capply:()=>{const c=PM.calc.find(calc.id),v=c.result(c.run(calc.v)),f=calc.apply;dlg.close();f(v)},
+  check:()=>{dlg.close();ACTIONS.check()},
+  usereading:b=>{const v=readings[+b.dataset.i].v;dlg.close();if(sel&&field)setValue(v);else toast('Select a wall first, then use the reading.')},
   open:b=>{dlg.close();openPlan(plans.find(p=>p.id===b.dataset.id))},
   new:()=>{let i=plans.length+1;while(plans.some(p=>p.name==='Plan '+i))i++;const p=G.newPlan('Plan '+i);p.unit=plan.unit;p.wall=plan.wall;p.show={...plan.show};plans.push(p);dlg.close();openPlan(p)},
   del:b=>{const p=plans.find(x=>x.id===b.dataset.id);show(`<div class="head"><h2>Delete ${esc(p.name)}?</h2></div><p>This removes the plan and its ${p.rooms.length} ${p.rooms.length===1?'room':'rooms'} from this device. It cannot be undone.</p><div class="row"><button data-d="keep">Keep plan</button><button class="del" data-d="really" data-id="${esc(p.id)}">Delete plan</button></div>`)},
@@ -549,7 +674,8 @@ const DLG={
   search:()=>{dlg.close();finder.connect(false)},all:()=>{dlg.close();finder.connect(true)},off:()=>{dlg.close();finder.disconnect()},
 };
 dlg.addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b)DLG[b.dataset.d](b)});
-dlg.addEventListener('submit',e=>{e.preventDefault();const v=$('#pn').value.trim();if(v){plan.name=v;plan.updated=Date.now();save();render();dlg.close()}});
+dlg.addEventListener('close',()=>{calc=null});
+dlg.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='cform'){const f=PM.calc.find(calc.id).fields[calc.f],t=$('#cv').value;calcSet(f.type==='deg'?parseFloat(t.replace(',','.')):G.parse(t,plan.unit));return}const v=$('#pn').value.trim();if(v){plan.name=v;plan.updated=Date.now();save();render();dlg.close()}});
 $('#file').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const p=G.clean(JSON.parse(await f.text()));p.id=G.uid();plans.push(p);dlg.close();openPlan(p);toast(p.name+' opened.')}
@@ -557,13 +683,17 @@ $('#file').addEventListener('change',async e=>{
 });
 
 // ---- Laser ----
+async function stayAwake(){                             // the screen must not sleep in the middle of a survey
+  try{if(link==='on'&&!awake&&document.visibilityState==='visible'){awake=await navigator.wakeLock?.request('screen');awake?.addEventListener('release',()=>{awake=null})}else if(link==='off'&&awake)awake.release()}catch(e){console.warn(e)}
+}
+document.addEventListener('visibilitychange',stayAwake);
 const finder=new PM.ble.RangeFinder((s,msg)=>{
-  link=s;const b=$('#link'),t={off:'Connect laser',connecting:'Connecting',on:'Laser connected',lost:'Reconnecting'}[s];
+  link=s;stayAwake();const b=$('#link'),t={off:'Connect laser',connecting:'Connecting',on:'Laser connected',lost:'Reconnecting'}[s];
   b.dataset.state=s;b.lastElementChild.textContent=t;b.setAttribute('aria-label',t);b.title=t;
   if(msg)toast(msg);if(!typing&&!ges)render();
 },onReading);
 function linkDialog(){
-  if(link==='on'||link==='lost')show(`<div class="head"><h2>Laser connected</h2><button class="link" data-d="close">Close</button></div><p>Select a wall, then press the button on the range finder. The wall takes that length and the next wall is selected.</p><p>Area mode adds a whole rectangle room from its two readings. Volume mode adds the ceiling height too.</p><button data-d="off">Disconnect</button>`);
+  if(link==='on'||link==='lost')show(`<div class="head"><h2>Laser connected</h2><button class="link" data-d="close">Close</button></div><p>Select a wall, then press the button on the range finder. The wall takes that length and the next wall is selected.</p><p>Area mode adds a whole rectangle room from its two readings. Volume mode adds the ceiling height too.</p>${readings.length?`<h3>Last readings</h3><ul class="list">${readings.slice(0,8).map((x,i)=>`<li><div class="item"><span>${x.mode===1?x.v.toFixed(1)+'°':x.mode===3||x.mode===4?'Area or volume':fmt(x.v)}</span><span>${new Date(x.t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span></div>${[1,3,4].includes(x.mode)?'':`<button class="link" data-d="usereading" data-i="${i}">Use</button>`}</li>`).join('')}</ul>`:''}<button data-d="off">Disconnect</button>`);
   else if(!finder.supported)show(`<div class="head"><h2>Bluetooth is not available here</h2><button class="link" data-d="close">Close</button></div><p>Open Plan Maker in Google Chrome on an Android phone, Android tablet, Mac or Windows computer. Safari, iPhone and iPad browsers cannot connect to the laser.</p><p>You can still draw here and type the lengths.</p>`);
   else show(`<div class="head"><h2>Connect the laser</h2><button class="link" data-d="close">Close</button></div><p>Turn on the range finder and its Bluetooth, and close the FNIRSI app.</p><div class="row"><button class="pri" data-d="search">Find range finder</button><button data-d="all">Show all devices</button></div>`);
 }

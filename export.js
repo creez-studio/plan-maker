@@ -18,7 +18,7 @@ function dxf(plan){
   put(0,'ENDTAB',0,'TABLE',2,'LAYER',70,layers.length);for(const[l,c]of layers)put(0,'LAYER',2,l,70,0,62,c,6,l==='CENTRE'?'CENTER':'CONTINUOUS');put(0,'ENDTAB',0,'ENDSEC');
   put(0,'SECTION',2,'ENTITIES');
   for(const[a,c]of G.faces(plan))line(a,c,'WALLS');
-  for(const h of G.hosts(plan))for(const w of h.openings){const q=G.openingShape(h,w,G.hostThick(h,plan)).rect;line(q[0],q[3],'WALLS');line(q[1],q[2],'WALLS')}
+  for(const h of G.hosts(plan))for(const w of h.openings){const q=G.openingShape(h,w,G.hostThick(h,plan,w)).rect;line(q[0],q[3],'WALLS');line(q[1],q[2],'WALLS')}
   for(const i of list){
     if(i.k==='line')for(let j=0;j<i.pts.length-1;j++)line(i.pts[j],i.pts[j+1],i.layer,{dash:'DASHED',centre:'CENTER'}[i.dash]);
     else if(i.k==='circle')put(0,'CIRCLE',8,i.layer,10,n(i.p[0]),20,n(-i.p[1]),30,0,40,n(i.r));
@@ -62,8 +62,8 @@ function pdf(plan,when=new Date(),picture=null){
   const under=i=>i.layer==='FURNITURE'||i.layer==='STAIRS';
   c.push('0 g');for(const r of plan.rooms)c.push(path(G.outer(r,plan.wall))+' h '+path(r.pts)+' h f*');
   list.filter(under).forEach(draw);
-  c.push('0 g');for(const i of plan.items)if(i.type==='wall')poly(G.wallBox(i),'h f');else if(i.type==='column')poly(G.boxPts(i),'h f');
-  c.push(grey);for(const h of G.hosts(plan))for(const o of h.openings)poly(G.openingShape(h,o,G.hostThick(h,plan)).rect,'h f');
+  c.push('0 g');for(const i of plan.items)if(i.type==='wall')poly(G.wallBox(i,plan),'h f');else if(i.type==='column')poly(G.boxPts(i),'h f');
+  c.push(grey);for(const h of G.hosts(plan))for(const o of h.openings)poly(G.openingShape(h,o,G.hostThick(h,plan,o)).rect,'h f');
   list.filter(i=>!under(i)).forEach(draw);c.push('[] 0 d');
   const M=12*MM,total=plan.rooms.reduce((s,r)=>s+G.area(r.pts),0),title=safe(plan.name,'Floor plan'),date=when.toISOString().slice(0,10);
   text(`Total inside area ${plain(G.fmtArea(total,plan.unit))}.  Wall dimensions are inside faces.  ~ means estimated, not measured.`,M,9*MM,7.5,{gray:.3});
