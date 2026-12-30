@@ -101,7 +101,12 @@ function apply(plan,room){
   const G=PM.geo,t=room.layout;plan.items=plan.items.filter(i=>i.lay!==room.id);if(!t||room.pts.length!==4)return;
   const s=(k,f)=>[...room.pts.map(p=>p[k])].sort((a,b)=>a-b)[f],x0=s(0,1),x1=s(0,2),y0=s(1,1),y1=s(1,2),W=x1-x0,D=y1-y0,holes=[];
   room.pts.forEach((_,i)=>{const e=G.edge(room,i),side=Math.abs(e.out[1])>Math.abs(e.out[0])?(e.out[1]<0?'n':'s'):e.out[0]<0?'w':'e',k=side==='n'||side==='s'?0:1;for(const x of G.along(plan,room,i)){const q=[x.pos,x.pos+x.o.width].map(v=>e.a[k]+e.u[k]*v-(k?y0:x0)).sort((a,b)=>a-b);holes.push({side,a:q[0],b:q[1],door:x.o.type==='door'})}});
-  for(const f of furnish(t.type,t.v,W,D,holes))plan.items.push({id:G.uid(),type:'furniture',piece:f.piece,p:[x0+f.x,y0+f.y],w:f.w,l:f.l,rot:f.rot,lay:room.id});
+  let n=0,k=plan.rooms.indexOf(room)+t.v;const quiet=/^(bathroom|toilet)$/.test(t.type),most=W*D>30?3:W*D>16?2:1;
+  for(const f of furnish(t.type,t.v,W,D,holes)){                // a person or two, using the furniture
+    const i={id:G.uid(),type:'furniture',piece:f.piece,p:[x0+f.x,y0+f.y],w:f.w,l:f.l,rot:f.rot,lay:room.id},u=PM.lib.users(i);
+    if(!quiet&&n<most&&u.length&&!/^(Wardrobe|Drawers|Bookshelf|Fridge|Washer|Filing|Printer|Rail|Gondola|Treadmill)$/.test(f.piece)){i.who=u[k++%u.length];n++}
+    plan.items.push(i);
+  }
 }
 function sample(type,W,D,v=0){
   const G=PM.geo,T=TYPES[type];W=W||T[2];D=D||T[3];const p=G.newPlan(T[0]),r=G.makeRoom([[0,0],[W,0],[W,D],[0,D]],T[0]);r.openings=openings(type,W);r.layout={type,v};p.rooms=[r];p.view3={roof:'open',cut:true,trees:false,people:false};apply(p,r);return p;

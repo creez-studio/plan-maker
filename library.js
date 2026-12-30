@@ -77,6 +77,59 @@ const baseUnits=(W,D,holes=[],n=Math.max(1,Math.round(W/.6)))=>{   // cupboards 
 const hob=(x,y,z,s=.52)=>{S(x-s/2,y-s/2,s,s,z,z+.01,.02,.003,{tone:.5});for(const a of[-s*.24,s*.24])for(const b of[-s*.23,s*.23])Lo([[x+a,y+b,s*.3,s*.3,z+.01,9],[x+a,y+b,s*.3,s*.3,z+.026,9],[x+a,y+b,s*.2,s*.2,z+.026,9],[x+a,y+b,s*.2,s*.2,z+.012,9]],{tone:.75})};
 const wheel=(x,y,r,t,o)=>{T([x-t/2,y,r],[x+t/2,y,r],r,r,{tone:.4,...o});for(const k of[-1,1])T([x+k*t/2,y,r],[x+k*(t/2+.006),y,r],r*.6,r*.6,{tone:.85})};
 
+// People: flat figures in 3D (drawn in people.js), and a matching figure seen from above in plan.
+// Plan figures face +y, the front. Sizes are metres.
+const pill=(a,b,r,r2=r)=>{const d=Math.atan2(b[1]-a[1],b[0]-a[0]),p=[];for(let i=0;i<=8;i++){const t=d+Math.PI/2+i/8*Math.PI;p.push([a[0]+r*Math.cos(t),a[1]+r*Math.sin(t)])}for(let i=0;i<=8;i++){const t=d-Math.PI/2+i/8*Math.PI;p.push([b[0]+r2*Math.cos(t),b[1]+r2*Math.sin(t)])}return p};
+const blob=(x,y,a,b,n=2.6)=>Array.from({length:28},(_,i)=>{const t=i/14*Math.PI,c=Math.cos(t),s=Math.sin(t);return[x+a*Math.sign(c)*Math.abs(c)**(2/n),y+b*Math.sign(s)*Math.abs(s)**(2/n)]});
+function planFigure(o){
+  const k=o.k||1,f=[],w=(o.wide||.225),add=(...p)=>f.push(...p);
+  if(o.sit){for(const x of[-.09,.09])add(pill([x,.36],[x*1.05,.5],.045,.05),pill([x,.02],[x,.38],.078,.066))}
+  else if(o.step)add(pill([-.085,-.1],[-.085,-.3],.06,.045),pill([.085,.08],[.085,.3],.06,.05));
+  else if(o.lie)add(pill([-.09,.1],[-.09,.85],.08,.055),pill([.09,.1],[.09,.85],.08,.055));
+  else for(const x of[-.09,.09])add(pill([x,.05],[x*1.25,.17],.048,.046));
+  if(o.dress)add(blob(0,o.sit?.12:.02,.235,o.sit?.27:.2,2));
+  if(o.pack)add(blob(0,-.2,.15,.1,4));
+  const arm=(s,h,e)=>{const a=[s*(w-.035),.0],m=e||[s*(w+.03),(h[1])*.45+.0];add(pill(m,h,.036,.03));add(blob(h[0],h[1]+.02,.03,.036,2));add(pill(a,m,.05,.04))};
+  const A=o.arms||[[-w-.03,.12],[w+.03,.12]];A.forEach((h,i)=>h&&arm(i?1:-1,h,o.elbows?.[i]));
+  add(blob(0,0,w,.115,2.7));if(o.strap)f.push({line:[[-.13,-.1],[.13,.1]]});
+  if(o.bag)add(blob(w+.09,.12,.045,.13,5));if(o.box)add([[-.2,.26],[.2,.26],[.2,.54],[-.2,.54]]);if(o.book)add([[-.13,.27],[.13,.27],[.13,.42],[-.13,.42]]);if(o.phone)add([[-.045,.28],[.02,.28],[.02,.38],[-.045,.38]]);
+  if(o.stick)f.push({line:[[w+.05,.2],[w+.09,.34]]});
+  if(o.hair==='long')add(blob(0,-.075,.085,.09,2.2));if(o.hair==='bun')add(blob(0,-.125,.045,.045,2));add(blob(0,.025,.085,.105,2));if(o.cap)add(blob(0,.13,.07,.045,2.4),blob(0,.03,.09,.1,2));
+  if(o.dog){f.push({line:[[w+.03,.14],[.52,.62]]});const x=.55,y=.72;add(pill([x,y+.18],[x,y+.24],.05,.03),pill([x,y-.14],[x,y+.1],.065,.075),pill([x-.01,y-.2],[x-.02,y-.3],.014,.01))}
+  return k===1?f:f.map(p=>p.line?{line:p.line.map(([a,b])=>[a*k,b*k])}:p.map(([a,b])=>[a*k,b*k]));
+}
+const U=[[-.13,.3],[.13,.3]];                           // hands together in front
+const FOLK={                                            // key: [name, plan figure, height, second plan figure]
+  Person:['Man walking',{step:1,arms:[[-.25,.24],[.25,-.16]]},1.78],Woman:['Woman walking, bag',{step:1,dress:1,hair:'long',bag:1,strap:1},1.7],Stand:['Man standing',{},1.8],Lady:['Woman, long dress',{dress:1,hair:'bun'},1.72],Coat:['Man in coat and cap',{wide:.25,cap:1,arms:[[-.2,.06],[.2,.06]]},1.8],
+  Phone:['Man on the phone',{arms:[[-.27,.12],[.12,.1]],elbows:[0,[.28,.16]],phone:0},1.8],Wave:['Waving',{arms:[[-.27,.12],[.4,.22]]},1.95],Point:['Pointing',{arms:[[-.27,.1],[.24,.55]]},1.78],Shop:['Woman shopping',{dress:1,bag:1,hair:'long'},1.7],Pack:['Traveller, backpack',{step:1,pack:1,strap:1,arms:[[-.14,.12],[.14,.12]]},1.78],
+  Dog:['Man with dog',{dog:1,arms:[[-.27,.1],[.25,.16]]},1.8],DogW:['Woman with dog',{dog:1,dress:1,hair:'bun',arms:[[-.27,.1],[.25,.16]]},1.72],Stick:['Older person, stick',{stick:1,arms:[[-.24,.12],[.27,.22]]},1.62],Parent:['Parent and child',{arms:[[-.27,.1],[.33,.1]],hair:'long',dress:1},1.72,{k:.66,x:.5}],Pair:['Two people talking',{arms:[[-.24,.12],[.2,.3]],x:-.33},1.8,{x:.33,dress:1,hair:'long'}],
+  Carry:['Carrying a box',{step:1,box:1,arms:[[-.19,.36],[.19,.36]]},1.78],Cook:['Working at a counter',{arms:[[-.13,.36],[.13,.42]]},1.72],Read:['Standing with a book',{book:1,arms:U},1.76],Violin:['Violin player',{dress:1,hair:'bun',arms:[[.05,.3],[.3,.3]],elbows:[[-.3,.16],0]},1.72],Jog:['Running',{step:1,arms:[[-.22,.24],[.24,-.2]]},1.74],
+  Child:['Child running',{k:.7,step:1,arms:[[-.36,.1],[.36,.1]]},1.2],Kid:['Child standing',{k:.68},1.18],
+  SketchMan:['Sketch, tall man',{wide:.28},1.9],SketchWoman:['Sketch, woman',{hair:'bun'},1.76],SketchKid:['Sketch, child',{k:.68},1.15],SketchDress:['Sketch, dress',{dress:1},1.72],
+  Sit:['Sitting',{sit:1,arms:[[-.13,.3],[.13,.3]]},1.32],SitW:['Woman sitting',{sit:1,dress:1,hair:'bun',arms:U},1.3],SitPhone:['Sitting with phone',{sit:1,phone:1,arms:[[-.1,.27],[.02,.3]]},1.3],SitRead:['Sitting, reading',{sit:1,book:1,arms:U},1.3],SitType:['Sitting, working',{sit:1,arms:[[-.13,.4],[.13,.4]]},1.32],SitTalk:['Sitting, talking',{sit:1,arms:[[-.15,.28],[.28,.36]]},1.32],SitKid:['Child sitting',{sit:1,k:.78},1.08],Recline:['Relaxing',{lie:1,arms:[[-.2,.24],[.2,.24]]},1.1],Pianist:['Playing piano',{sit:1,dress:1,hair:'long',arms:[[-.2,.42],[.2,.42]]},1.3],
+};
+const SEATED=['Sit','SitW','SitPhone','SitRead','SitTalk'],WORKING=['SitType','SitRead','SitTalk'],STANDING=['Stand','Lady','Read','Phone','Coat','Shop'];
+// Puts a figure at x,y, turned so that it faces deg (0 is the front), with its seat z above a normal chair.
+function person(key,x,y,deg,z=0,near=.42){
+  const f=FOLK[key];if(!f)return;const list=[];
+  for(const o of[f[1],f[3]&&(key==='Pair'?{arms:[[-.2,.3],[.24,.12]],...f[3]}:{...f[3]})])if(o)for(const p of planFigure(o)){const m=([a,b])=>[a+(o.x||0),b];list.push(p.line?{line:p.line.map(m)}:p.map(m))}
+  at(x,y,deg,()=>{for(const p of list)p.line?put({line:p.line,plan:true}):put({flat:true,plan:true,poly:p});put({bill:key,person:true,near,x:0,y:0,z,w:1.3,h:1.95,real:f[2],tops:list.filter(p=>!p.line)})});
+}
+// Who uses each piece, and where: [people to choose from, x, y, facing, seat height above a chair]
+const n1=(W,s)=>Math.max(1,Math.round(W/s)),mid1=(W,s)=>{const n=n1(W,s);return-W/2+W*(Math.floor(n/2)+.5)/n};
+const row=s=>(W,D)=>[SEATED,mid1(W,s),D/2+.2,180],work=(W,D)=>[WORKING,0,D/2+.2,180],before=(W,D)=>[['Cook','Stand','Lady'],W>1.2?-W*.2:0,D/2+.28,180],look=(W,D)=>[STANDING,0,D/2+.42,180];
+const USE={
+  Sofa:(W,D)=>[SEATED,-(W-.34)/4,-.02,0,-.02],Sofa3:(W,D)=>[SEATED,(W-.34)/3,-.02,0,-.02],SofaL:(W,D)=>[SEATED,W*.16,-D/2+.42,0,-.02],Armchair:(W,D)=>[SEATED,0,-.02,0,-.02],Lounge:(W,D)=>[['Recline'],0,-D/2+.36,0,-.02],Piano:(W,D)=>[['Pianist'],0,D/2+.36,180],Bookshelf:look,Fireplace:look,
+  Bed:(W,D)=>[SEATED,W/2-.12,D*.2,270,.08],BedKing:(W,D)=>[SEATED,W/2-.12,D*.2,270,.08],BedSingle:(W,D)=>[SEATED,W/2-.12,D*.15,270,.08],Wardrobe:look,Dresser:(W,D)=>[['SitW','Sit'],0,D/2+.24,180],Drawers:look,
+  Table:row(.72),Table4:row(.62),Table8:row(.72),TableR:(W,D)=>[SEATED,0,D/2+.2,180],TableBench:row(.6),Chair:()=>[SEATED,0,0,0],
+  Counter:before,CounterPlain:before,Sink:before,Hob:before,Island:(W,D)=>[['SitTalk','Sit','SitW'],-W/2+W*.5/Math.max(2,Math.floor(W/.6)),D/2+.2,180,.2],Fridge:look,Washer:before,Basin:before,Vanity:before,
+  Desk:work,DeskL:(W,D)=>{const s=Math.min(.7,D*.5,W*.5);return[WORKING,-W/2+s+.42,-D/2+s+.36,180]},Work4:(W,D)=>[WORKING,-W/2+W/n1(W,1.4)*.5,D/2+.22,180],OfficeChair:()=>[WORKING,0,0,0,.03],Meeting8:(W,D)=>[WORKING,mid1(W,.8),D/2+.24,180],MeetingR:(W,D)=>[WORKING,0,-D/2-.24,0],Reception:(W,D)=>[WORKING,0,-D/2-.12,0],Printer:look,Booth:(W,D)=>[['SitPhone'],0,-D/2+.27,0],
+  Cafe2:(W,D)=>[SEATED,-W/2-.22,0,270],Cafe4:(W,D)=>[SEATED,0,D/2+.2,180],BoothSeat:(W,D)=>[SEATED,-W*.25,-D/2+.36,0],Bar:(W,D)=>[['SitTalk','SitW','Sit'],-W/2+W*1.5/Math.max(2,Math.floor(W/.6)),D/2+.27,180,.29],Display:look,BarStool:()=>[['SitTalk','SitW'],0,0,0,.29],Banquet:(W,D)=>[SEATED,0,-D/2-.24,0],
+  Gondola:look,Rail:look,Checkout:(W,D)=>[['Cook','Stand'],W*.2,-D/2-.3,0],ShowTable:look,SchoolDesk:(W,D)=>[['SitKid'],mid1(W,.6),D/2+.24,180],Teacher:(W,D)=>[['SitType','Sit'],0,-D/2-.22,0],Board:(W,D)=>[['Point'],W*.25,.5,120],Library:look,Lab:(W,D)=>[['SitType'],mid1(W,.8),D/2+.2,180,.15],Lecture:(W,D)=>[SEATED,mid1(W,.55),D/2-.25,180],
+  Hospital:(W,D)=>[['Stand','Lady'],W/2+.35,-D*.1,90],Couch:(W,D)=>[['Stand'],W/2+.35,0,90],Dental:()=>[['Recline'],0,-.25,0,0],Waiting:(W,D)=>[SEATED,mid1(W,.55),0,0],Wheelchair:()=>[['Sit','SitW'],0,-.08,0,.05],Treadmill:()=>[['Jog'],0,.2,180,.17],Pew:(W,D)=>[SEATED,-W*.25,.02,0],Bench:(W,D)=>[SEATED,-W*.2,.02,0],Sunbed:(W,D)=>[['Recline'],0,-D*.12,0,-.08],Parasol:()=>[SEATED,0,.68,180],TableTennis:(W,D)=>[['Cook'],-W/2-.4,0,270],Pool8:(W,D)=>[['Cook'],0,D/2+.35,180],Shower:null,
+};
+const users=i=>USE[i.piece]?.(i.w,i.l)?.[0]||[];
+
 // A road car: a skin stretched over cross sections, with the lower edge rising over each wheel.
 const mixAt=(k,y)=>{for(let i=1;i<k.length;i++)if(y<=k[i][0]){const[a,p]=k[i-1],[b,q]=k[i],t=(y-a)/(b-a),e=t*t*(3-2*t);return p+(q-p)*e}return k.at(-1)[1]};
 function car(W,D,c){                                   // front at the back edge (-y), so it parks nose in
@@ -242,17 +295,17 @@ const L=[
   const y=D/2-.33,r=.33,h=[0,-y,r],b=[0,y,r],c=[0,.08,.3],s=[0,.3,.78],f=[0,-y+.2,.8];for(const q of[h,b]){T([-.014,q[1],r],[.014,q[1],r],r,r,{tone:.35,ring:.035});T([-.035,q[1],r],[.035,q[1],r],.02,.02,{g:'f'});for(let i=0;i<4;i++){const a=i*Math.PI/4+.2;T([0,q[1]+Math.cos(a)*(r-.035),r+Math.sin(a)*(r-.035)],[0,q[1]-Math.cos(a)*(r-.035),r-Math.sin(a)*(r-.035)],.0025,.0025,{tone:.6,g:'sp'+q[1]})}Ln([-.02,q[1]-r],[.02,q[1]-r],[.02,q[1]+r],[-.02,q[1]+r],[-.02,q[1]-r])}
   const F={g:'f'};for(const x of[-.03,.03]){T([x,h[1],r],[x*.7,f[1],f[2]-.06],.011,.011,F);T([x,b[1],r],[x*.5,s[1],s[2]-.08],.008,.008,F);T([x,b[1],r],[x*.7,c[1],c[2]],.009,.009,F)}T(c,s,.015,.015,F);T(c,[f[0],f[1]+.01,f[2]-.06],.017,.017,F);T([0,s[1],s[2]-.05],[0,f[1],f[2]],.015,.015,F);T([0,f[1],f[2]-.08],[0,f[1]+.0,.95],.013,.013,F);T(s,[0,s[1]+.02,.9],.012,.012,F);T([-W/2,f[1]-.02,.96],[W/2,f[1]-.02,.96],.012,.012,F);Lo([[0,s[1]+.02,.05,.2,.9,.03],[0,s[1]+.04,.15,.25,.95,.07]],soft);T([-.03,c[1],c[2]],[.03,c[1],c[2]],.024,.024,F);T([.031,c[1],c[2]],[.037,c[1],c[2]],.09,.09,{tone:.7});for(const k of[-1,1]){T([k*.039,c[1],c[2]],[k*.06,c[1]+k*.05,c[2]+k*.15],.008);R(k>0?.055:-.135,c[1]+k*.05-.03,.08,.06,c[2]+k*.16-.01,c[2]+k*.16+.01,no)}T([-.02,.1,.274],[-.16,.12,0],.007,.007,F)}],
 ['Pool','Swimming pool','Outside',7,3.5,(W,D)=>{const e=.3;Lo([[0,0,W+2*e,D+2*e,0,.1],[0,0,W+2*e,D+2*e,.1,.1],[0,0,W,D,.1,.1],[0,0,W,D,.03,.1]]);S(-W/2+.005,-D/2+.005,W-.01,D-.01,.03,.055,.1,.002,{plan:false,tone:.84});for(const y of[-.22,.22]){T([W/2+.12,y,.1],[W/2+.12,y,.75],.018);T([W/2+.12,y,.765],[W/2-.12,y,.765],.018);T([W/2-.12,y,.747],[W/2-.12,y,.055],.018)}const n=Math.max(2,Math.round(D/.9));for(let i=1;i<n;i++)Ln([-W/2+.4,-D/2+i*D/n],[W/2-.4,-D/2+i*D/n])}],
-...[['Person','Man walking','man',1.76],['Woman','Woman walking','woman',1.67],['Phone','Man standing','stand',1.78],['Lady','Woman standing','lady',1.68],['Child','Child','child',1.15],['Pair','Two people','pair',1.76]].map(([k,n,b,h])=>[k,n,'People',k==='Pair'?1.1:.5,.35,(W,D)=>{put({bill:b,x:0,y:0,w:h*2/3,h});for(const c of k==='Pair'?[-W/4,W/4]:[0]){const r=k==='Pair'?W/4:W/2;put({flat:true,plan:true,poly:Array.from({length:16},(_,i)=>[c+r*Math.cos(i/8*Math.PI),D/2*Math.sin(i/8*Math.PI)])});Ln(...Array.from({length:13},(_,i)=>[c+.1*Math.cos(i/6*Math.PI),.1*Math.sin(i/6*Math.PI)]))}}]),
+...Object.entries(FOLK).map(([k,[n]])=>[k,n,'People',k==='Pair'?1.1:k==='Parent'?.95:.55,.5,()=>person(k,0,0,0)]),
 ];
 const WALL=new Set('Sofa Sofa3 SofaL TV Bookshelf Fireplace Bed BedKing BedSingle Bunk Cot Bedside Wardrobe Dresser Drawers Sideboard Counter CounterPlain Sink Hob Fridge TallUnit Washer WC WCSquat Urinal Basin Vanity Shower Bath Filing Printer Rack Booth BoothSeat Board Fitting Couch Hospital Waiting Pew'.split(' '));   // pieces that stand against a wall
 const ITEMS=new Map(L.map(([key,name,group,w,l,make])=>[key,{key,name,group,w,l,make}]));
 const GROUPS=[...new Set(L.map(x=>x[2]))];
 // Height of a piece as it is built, and its footprint with chairs and stools included.
-const heightOf=i=>solids(i).reduce((m,s)=>Math.max(m,s.h?(s.z||0)+s.h:0,s.z1||0,...(s.loft||[]).map(q=>q[4]),...(s.tube||[]).map(q=>q[2]+(Math.abs(s.tube[0][2]-s.tube[1][2])<1e-6?s.r:0)),...(s.hull||[]).flat().map(q=>q[2])),0);
+const heightOf=i=>solids({...i,who:null}).reduce((m,s)=>Math.max(m,s.h?(s.z||0)+(s.real||s.h):0,s.z1||0,...(s.loft||[]).map(q=>q[4]),...(s.tube||[]).map(q=>q[2]+(Math.abs(s.tube[0][2]-s.tube[1][2])<1e-6?s.r:0)),...(s.hull||[]).flat().map(q=>q[2])),0);
 const foot=(piece,w,l)=>{const p=symbol({piece,w,l}).flatMap(x=>x.pts);return[Math.min(-w/2,...p.map(q=>q[0])),Math.min(-l/2,...p.map(q=>q[1])),Math.max(w/2,...p.map(q=>q[0])),Math.max(l/2,...p.map(q=>q[1]))]};
 const FLEX=new Set('Sofa Sofa3 SofaL TV Bookshelf Rug Wardrobe Dresser Drawers Table Table4 Table8 TableBench Sideboard Counter CounterPlain Sink Island Vanity Shower Bath Desk DeskL Work4 Meeting8 Reception Bar Display BoothSeat Gondola Rail Checkout ShowTable SchoolDesk Board Library Lab Lecture Waiting Pew Planter Bench Pool TallUnit Coffee'.split(' '));   // made to measure
 function solids(i){                                     // i: {piece, w, l}
-  const d=ITEMS.get(i.piece);out=[];xf=null;if(d)d.make(i.w,i.l);const o=out;out=null;return o;
+  const d=ITEMS.get(i.piece);out=[];xf=null;if(d)d.make(i.w,i.l);if(i.who&&USE[i.piece]){const u=USE[i.piece](i.w,i.l);person(i.who,u[1],u[2],u[3],u[4]||0,/^(Table|Desk|Work|Meeting|Cafe|Booth|SchoolDesk|Teacher|Lab|Lecture|Banquet|Parasol|Reception|Dresser|Piano)/.test(i.piece)?.06:.42)}const o=out;out=null;return o;
 }
 // The outline of a loft section: a rectangle with round corners, or an ellipse when the radius is large.
 const N=24,CORNER=[[1,1,0],[-1,1,1],[-1,-1,2],[1,-1,3]];
@@ -331,5 +384,5 @@ const kindOf=o=>(o.type==='window'?WINDOWS:DOORS)[o.style]||(o.type==='window'?W
 const local=(o,t)=>([s,d])=>[o.right?o.width-s:s,o.outward?t-d:d];
 const openLines=(o,t)=>kindOf(o).lines(o.width,t).map(l=>l.map(local(o,t)));
 const openParts=(o,t)=>kindOf(o).parts(o.width,t,o.height).map(p=>({...p,poly:p.poly.map(local(o,t))}));
-PM.lib={heightOf,foot,FLEX,WALL,section,ITEMS,GROUPS,PIECES:Object.fromEntries(L.map(x=>[x[0],[x[3],x[4]]])),solids,symbol,DOORS,WINDOWS,kindOf,openLines,openParts};
+PM.lib={FOLK,users,heightOf,foot,FLEX,WALL,section,ITEMS,GROUPS,PIECES:Object.fromEntries(L.map(x=>[x[0],[x[3],x[4]]])),solids,symbol,DOORS,WINDOWS,kindOf,openLines,openParts};
 })(globalThis.PM=globalThis.PM||{});

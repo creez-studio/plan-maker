@@ -9,7 +9,7 @@ const small=matchMedia('(max-width:820px)'),tiny=matchMedia('(max-width:599px)')
 // ---- State ----
 let plans=[],plan,sel=null,field=null,tool='Select',draft=null,typing=false,pick=null,link='off';
 let cam={x:0,y:0,k:60},undo=[],redo=[],shot=null,shotTimer=0,sized=false,chip={},focusText=false,bad=[],again=false,mark=null,calc=null,readings=[],awake=null,lib=null,space=null,mode='2d';
-const pickd={Door:'single',Window:'casement2',Furniture:'Sofa3',Room:'bedroom'};let quick=false;   // the type that will be placed next
+const pickd={Door:'single',Window:'casement2',Furniture:'Sofa3',People:'Person',Room:'bedroom'};const isFurn=()=>tool==='Furniture'||tool==='People';let quick=false;   // the type that will be placed next
 const S=p=>[(p[0]-cam.x)*cam.k,(p[1]-cam.y)*cam.k],W=(x,y)=>[x/cam.k+cam.x,y/cam.k+cam.y];
 const room=()=>sel&&plan.rooms.find(r=>r.id===sel.room);
 const item=()=>sel&&plan.items.find(i=>i.id===sel.item);
@@ -74,6 +74,7 @@ const TOOLS={
   Column:{d:'M8 8H16V16H8zM9 15L15 9',tip:'Tap to place',chips:()=>[.23,.3,.45].map(fmt)},
   Stairs:{d:'M4 6H20V18H4zM8 6V18M12 6V18M16 6V18',tip:'Tap to place'},
   Furniture:{d:'M5 11V6H19V11M3 11H7V15H17V11H21V19H3z',tip:()=>quick?'Tap to place':'Drag over the space, or tap a spot'},
+  People:{d:'M12 3.5a2 2 0 1 0 .01 0M12 9C9 9 8.5 11 8.5 15H10.5V21H13.5V15H15.5C15.5 11 15 9 12 9',tip:()=>quick?'Tap to place':'Tap where the person stands'},
   Offset:{d:'M4 17V7H14M9 20V12H20',tip:'Tap beside a line, on the side for the copy',chips:()=>[.1,.23,.5,1].map(fmt)},
   Explode:{d:'M4 12H9M15 12H20M9 9V15M15 9V15M12 4V6M12 18V20M7 5L8.5 6.5M17 5L15.5 6.5',tip:'Tap a joint or a shared wall to detach it'},
   Trim:{d:'M4 12H10M14 12H20M12 4V20',tip:'Tap the piece of line to remove'},
@@ -81,7 +82,7 @@ const TOOLS={
 const TYPES={Door:PM.lib.DOORS,Window:PM.lib.WINDOWS};
 const isTwo=()=>TOOLS[tool].two||(tool==='Centre line'&&chip[tool]===1),ch=()=>chip[tool]||0;
 const RAIL=['Select','Wall','Door','Window'],EXTRA=['Room','Line','Centre line','Dimension','Grid','Section','Text'];
-const GROUPS=[['Build',['Wall','Room','Door','Window','Column','Stairs','Furniture']],['Lines',['Line','Centre line','Offset','Trim','Explode']],['Annotate',['Dimension','Grid','Section','Text']]];
+const GROUPS=[['Build',['Wall','Room','Door','Window','Column','Stairs','Furniture','People']],['Lines',['Line','Centre line','Offset','Trim','Explode']],['Annotate',['Dimension','Grid','Section','Text']]];
 const icon=t=>`<svg viewBox="0 0 24 24" aria-hidden="true">${t.d?`<path d="${t.d}"/>`:''}${t.b?`<path class="b" d="${t.b}"/>`:''}</svg>`;
 const toolBtn=(n,extra)=>`<button class="tool ${extra?'extra':''}" data-a="tool" data-t="${n}" aria-pressed="${tool===n}">${icon(TOOLS[n])}${n}</button>`;
 function rail(){
@@ -145,8 +146,16 @@ function fitPiece(key,area,turn=0){
   if(!any&&PM.lib.FLEX.has(key)){const f=PM.lib.foot(key,dw,dl),ex=f[2]-f[0]-dw,ey=f[3]-f[1]-dl;i.w=Math.round(Math.max(dw*.6,Math.min(dw*1.9,aw-ex))*100)/100;if(al-ey<dl)i.l=Math.round(Math.max(dl*.85,al-ey)*100)/100}
   if(held&&!turn)againstWall(i,Math.max(.5,Math.min(W,D)/2+.35));
   const f=PM.lib.foot(key,i.w,i.l),fits=any||(f[2]-f[0]<=aw+.03&&f[3]-f[1]<=al+.03);
-  return{i,fits,need:[f[2]-f[0],f[3]-f[1]]};
+  greet(i);return{i,fits,need:[f[2]-f[0],f[3]-f[1]]};
 }
+// New furniture comes with somebody using it. A double tap sends them away or brings them back.
+function greet(i){const u=PM.lib.users(i);if(u.length)i.who=u[plan.items.filter(x=>x.who).length%u.length]}
+function visitor(id){
+  const i=plan.items.find(x=>x.id===id);if(i?.type!=='furniture')return;const u=PM.lib.users(i);if(!u.length){toast(PM.lib.FOLK[i.piece]?'Use Delete to remove this person.':'Nobody uses this piece.');return}
+  edit(()=>{own(i);if(i.who)delete i.who;else greet(i)});toast(plan.items.find(x=>x.id===id).who?'Person added.':'Person removed. Double-tap again to bring one back.');
+}
+let tapped={t:0};
+const twice=h=>{const now=Date.now(),id=h?.kind==='item'?h.item:null,yes=id&&tapped.id===id&&now-tapped.t<420;tapped=yes?{t:0}:{t:now,id};return yes};
 function placeAt(p){
   mark=null;
   if(tool==='Door'||tool==='Window'){
@@ -160,7 +169,7 @@ function placeAt(p){
   }else if(tool==='Text'){focusText=true;add({type:'text',p,s:ch()?'+0.00':'Note',level:!!ch()})}
   else if(tool==='Column'){const w=[.23,.3,.45][ch()];add({type:'column',p:snap(p),w,l:w,rot:0})}
   else if(tool==='Stairs')add({type:'stairs',p,w:1,l:3,rot:0,steps:12});
-  else if(tool==='Furniture'){const n=pickd.Furniture,[w,l]=G.PIECES[n],i={type:'furniture',piece:n,p,w,l,rot:0};againstWall(i,.45);own(plan.items.find(x=>x.lay&&x.lay===plan.rooms.find(r=>G.inside(p,r.pts))?.id));add(i)}
+  else if(isFurn()){const n=pickd[tool],[w,l]=G.PIECES[n],i={type:'furniture',piece:n,p,w,l,rot:0};againstWall(i,.45);greet(i);own(plan.items.find(x=>x.lay&&x.lay===plan.rooms.find(r=>G.inside(p,r.pts))?.id));add(i)}
   else if(tool==='Offset'){
     const l=lineAt(p);if(!l){toast('Tap close to a line or wall.');return}
     const o=G.offset(l.i||{type:'line',style:'thin',a:l.a,b:l.b},p,[.1,.23,.5,1][ch()]);delete o.id;add(o);
@@ -317,6 +326,7 @@ const ACTIONS={
   delroom:()=>{const n=room().name;edit(()=>{G.separate(plan,sel.room);plan.items=plan.items.filter(i=>i.lay!==sel.room);plan.rooms=plan.rooms.filter(r=>r.id!==sel.room);select(null,true)});toast(n+' deleted. Press Undo to bring it back.')},
   delitem:()=>{edit(()=>{own(item());plan.items=plan.items.filter(i=>i.id!==sel.item);select(null,true)});toast('Deleted. Press Undo to bring it back.')},
   delgrid:()=>edit(()=>{plan.items=plan.items.filter(i=>i.type!=='grid');select(null,true)}),
+  visit:()=>visitor(sel.item),other:()=>edit(()=>{const i=item(),u=PM.lib.users(i);own(i);i.who=u[(u.indexOf(i.who)+1)%u.length]}),
   rotate:()=>edit(()=>{const i=item();own(i);i.rot=((i.rot||0)+90)%360}),turn:()=>edit(()=>{const i=item();own(i);i.rot=((i.rot||0)+15)%360}),
   flip:()=>edit(()=>{item().flip=!item().flip}),
   pickdiag:()=>{tool='Select';pick=[];field=null;render()},
@@ -330,7 +340,7 @@ const ACTIONS={
   type3:e=>{pickd[tool]=e.dataset.k;render()},types:()=>openLib(tool.toLowerCase()),
   swap:()=>{const o=opening(),i=item();openLib(o?o.type:'furniture',k=>edit(()=>{
     if(o){const T=o.type==='door'?PM.lib.DOORS:PM.lib.WINDOWS,was=T[o.style],d=T[k];o.style=k;if(Math.abs(o.width-was.w)<.001){const c=o.pos+o.width/2;o.width=d.w;o.pos=c-d.w/2;G.forgetParts(plan,host(),o.wall||0)}if(Math.abs(o.height-(was.h||2.1))<.001)o.height=d.h||2.1;if(Math.abs(o.sill-(was.sill||0))<.001)o.sill=d.sill||0;G.fitOpening(host(),o)}
-    else{own(i);i.piece=k;delete i.tall;[i.w,i.l]=G.PIECES[k];againstWall(i,.3)}}),(o||i).style||i?.piece)},
+    else{own(i);i.piece=k;delete i.tall;delete i.who;[i.w,i.l]=G.PIECES[k];againstWall(i,.3)}}),(o||i).style||i?.piece)},
   mode3:()=>setMode(mode==='2d'?(small.matches?'3d':'both'):'2d'),more:()=>show(`<div class="head"><h2>Tools</h2><button class="link" data-d="close">Close</button></div><div class="row"><button data-d="calc">Site calculator</button><button data-d="check">Check plan</button></div>${GROUPS.map(([h,l])=>`<h3>${h}</h3><div class="grid4">${l.map(n=>toolBtn(n)).join('')}</div>`).join('')}`),
   chip:e=>{const i=+e.dataset.i;
     if(tool==='Grid'&&i===2){const g=G.gridFromWalls(plan);if(!g.length){toast('Draw a room first. The grid follows its walls.');return}edit(()=>{plan.items=plan.items.filter(x=>x.type!=='grid').concat(g)});setTool('Select');fit();return}
@@ -392,7 +402,7 @@ function itemHTML(){
   if(i.type==='grid')return head('Grid line '+D.gridNames(plan).get(i.id))+'<p class="note">Drag it to move it. The letters and numbers stay in order.</p><div class="row"><button data-a="delgrid">Delete whole grid</button></div>'+del;
   if(i.type==='section')return head('Section '+esc(i.label))+`<div class="field"><label for="ilabel">Letter</label><input id="ilabel" maxlength="3" autocomplete="off" value="${esc(i.label)}"></div><div class="row"><button data-a="flip">Look the other way</button></div>`+del;
   if(i.type==='text')return head(i.level?'Level':'Text')+`<div class="field"><label for="itext">${i.level?'Height, for example +0.45':'Words on the plan'}</label><input id="itext" maxlength="60" autocomplete="off" value="${esc(i.s)}"></div>`+drag+del;
-  return head(i.type==='furniture'?PM.lib.ITEMS.get(i.piece).name:i.type==='stairs'?'Stairs':'Column')+(i.type==='furniture'?card(i.piece,'furniture','Change piece'):'')+meas('iw','Width')+meas('il',i.type==='furniture'?'Depth':'Length')+(i.type==='furniture'&&!PM.lib.solids(i).some(s=>s.bill)?meas('ih','Height'):'')+(i.type==='stairs'?`<div class="field"><label for="isteps">Steps</label><input id="isteps" inputmode="numeric" autocomplete="off" value="${i.steps}"></div>`:'')+rot+'<p class="note">Drag it to move it. Drag a white corner to change its size.</p>'+del;
+  return head(i.type==='furniture'?PM.lib.ITEMS.get(i.piece).name:i.type==='stairs'?'Stairs':'Column')+(i.type==='furniture'?card(i.piece,'furniture','Change piece'):'')+meas('iw','Width')+meas('il',i.type==='furniture'?'Depth':'Length')+(i.type==='furniture'&&!PM.lib.solids(i).some(s=>s.bill)?meas('ih','Height'):'')+(i.type==='stairs'?`<div class="field"><label for="isteps">Steps</label><input id="isteps" inputmode="numeric" autocomplete="off" value="${i.steps}"></div>`:'')+rot+(i.type==='furniture'&&PM.lib.users(i).length?`<div class="row"><button data-a="visit">${i.who?'Remove person':'Add person'}</button>${i.who&&PM.lib.users(i).length>1?'<button data-a="other">Another person</button>':''}</div>`:'')+'<p class="note">Drag it to move it. Drag a white corner to change its size.</p>'+del;
 }
 function panelHTML(){
   if(!exists()){return small.matches&&tool!=='Select'?'':planHTML()}
@@ -470,7 +480,7 @@ function options(){
   const cancel='<button data-a="cancel">Cancel</button>';
   if(pick)return`<div><strong>${pick.length?'Now tap the opposite corner':'Tap one corner of the diagonal'}</strong>${cancel}</div>`;
   if(tool==='Select')return'';
-  const t=TOOLS[tool],chips=t.types?[...new Set([...t.types,pickd[tool]])].map(k=>`<button data-a="type3" data-k="${k}" aria-pressed="${pickd[tool]===k}">${TYPES[tool][k].name.replace(/ door$|^Window, /,'').replace(/^./,x=>x.toUpperCase())}</button>`).join('')+'<button data-a="types">All types</button>':tool==='Furniture'?'':t.chips?t.chips().map((n,i)=>`<button data-a="chip" data-i="${i}" aria-pressed="${ch()===i}">${n}</button>`).join('')+(tool==='Room'?'<button data-a="ready">Ready rooms</button>':''):'';
+  const t=TOOLS[tool],chips=t.types?[...new Set([...t.types,pickd[tool]])].map(k=>`<button data-a="type3" data-k="${k}" aria-pressed="${pickd[tool]===k}">${TYPES[tool][k].name.replace(/ door$|^Window, /,'').replace(/^./,x=>x.toUpperCase())}</button>`).join('')+'<button data-a="types">All types</button>':isFurn()?'':t.chips?t.chips().map((n,i)=>`<button data-a="chip" data-i="${i}" aria-pressed="${ch()===i}">${n}</button>`).join('')+(tool==='Room'?'<button data-a="ready">Ready rooms</button>':''):'';
   let tip=typeof t.tip==='function'?t.tip():t.tip,extra='';
   if(tool==='Room'){
     if(ch()===3)tip='Drag the room to size';else if(ch()===2)tip='Draw around the room in one stroke';else if(!ch())tip='Drag the rough shape';
@@ -525,7 +535,7 @@ function wire3(c){                                     // one finger turns, two 
     else if(g.far||Math.hypot(q[0]-g.q[0],q[1]-g.q[1])>5){g.far=true;if(g.pan)slide(q[0]-old[0],q[1]-old[1]);else{space.yaw-=(q[0]-old[0])*.008;space.pitch=Math.max(.12,Math.min(1.57,space.pitch+(q[1]-old[1])*.007))}}
     pts.set(e.pointerId,q);draw3();
   });
-  const end=e=>{if(!pts.delete(e.pointerId))return;if(!pts.size&&g&&!g.far&&e.type==='pointerup'&&space){const r=space.pick(...g.q);if(tool!=='Select')setTool('Select');select(r?{...r}:null)}if(!pts.size)g=null};
+  const end=e=>{if(!pts.delete(e.pointerId))return;if(!pts.size&&g&&!g.far&&e.type==='pointerup'&&space){const r=space.pick(...g.q);if(tool!=='Select')setTool('Select');if(twice(r))visitor(r.item);else select(r?{...r}:null)}if(!pts.size)g=null};
   c.addEventListener('pointerup',end);c.addEventListener('pointercancel',end);
   c.addEventListener('wheel',e=>{e.preventDefault();if(!space)return;space.zoom=Math.max(.3,Math.min(12,space.zoom*Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*.006)));draw3()},{passive:false});
 }
@@ -699,7 +709,7 @@ view.addEventListener('pointerdown',e=>{
   }
   if(ptr.size>2)return;
   const g=e.button?null:grab(W(...q));
-  ges={type:e.button?'pan':tool==='Room'&&ch()===2?'free':tool==='Furniture'&&!quick?'area':tool==='Room'&&(!ch()||ch()===3)?'rect':isTwo()?'two':g?'maybe':'pan',g,q,last:q,far:false};
+  ges={type:e.button?'pan':tool==='Room'&&ch()===2?'free':isFurn()&&!quick?'area':tool==='Room'&&(!ch()||ch()===3)?'rect':isTwo()?'two':g?'maybe':'pan',g,q,last:q,far:false};
 });
 view.addEventListener('pointermove',e=>{
   const q=at(e);
@@ -745,7 +755,7 @@ function up(e){
   if(g.type==='area'){
     const p=g.far&&draft?draft.pts:null,a=W(...g.q),area=p?[Math.min(p[0][0],p[2][0]),Math.min(p[0][1],p[2][1]),Math.max(p[0][0],p[2][0]),Math.max(p[0][1],p[2][1])]:[a[0],a[1],a[0],a[1]];
     if(p&&Math.min(area[2]-area[0],area[3]-area[1])<.15){draft=null;render();toast('Drag a bigger space, at least 15 cm each way.');return}
-    openLib('furniture',null,null,area);return;
+    openLib('furniture',null,pickd[tool],area);return;
   }
   if(g.type==='rect'){const p=g.far&&draft?draft.pts:(()=>{const[x,y]=W(...g.q);return[[x,y],[x+4,y],[x+4,y+3],[x,y+3]]})();finishRoom(p);return}
   if(g.type==='two'){
@@ -764,7 +774,7 @@ function up(e){
     draft.pts.push(c);draft.next=null;render();return;
   }
   if(tool!=='Select'){placeAt(p);return}
-  select(hit(...g.q));
+  const h=hit(...g.q);if(twice(h)){visitor(h.item);return}select(h);
 }
 view.addEventListener('pointerup',up);view.addEventListener('pointercancel',up);
 view.addEventListener('wheel',e=>{
@@ -829,8 +839,8 @@ const DLG={
   close:()=>dlg.close(),
   libgroup:b=>{lib.group=b.dataset.g;lib.q='';const f=$('#find');if('value'in f)f.value='';libShelf()},
   lview:b=>{lib.view=b.dataset.v;libLook()},lturn:()=>{lib.turn=(lib.turn+90)%360;libLook()},lspin:()=>{lib.yaw=(lib.yaw??-.62)+Math.PI/2;libLook()},
-  libpick:b=>{const again=lib.key===b.dataset.k;lib.key=b.dataset.k;lib.turn=0;dlg.querySelectorAll('#shelf button').forEach(x=>x.setAttribute('aria-pressed',x===b));libLook();if(again)DLG.libuse()},
-  libuse:()=>{const{kind,key,done,area,turn}=lib;if(area){const{i}=fitPiece(key,area,turn),r=plan.rooms.find(x=>G.inside(i.p,x.pts));pickd.Furniture=key;lib.used=true;draft=null;dlg.close();if(r?.layout)own(plan.items.find(x=>x.lay===r.id));add(i);return}
+  libpick:b=>{const again=lib.chosen===b.dataset.k;lib.chosen=lib.key=b.dataset.k;lib.turn=0;dlg.querySelectorAll('#shelf button').forEach(x=>x.setAttribute('aria-pressed',x===b));libLook();if(again)DLG.libuse()},
+  libuse:()=>{if(!lib)return;const{kind,key,done,area,turn}=lib;if(area){const{i}=fitPiece(key,area,turn),r=plan.rooms.find(x=>G.inside(i.p,x.pts));pickd[tool]=key;lib.used=true;draft=null;dlg.close();if(r?.layout)own(plan.items.find(x=>x.lay===r.id));add(i);return}
     if(kind==='room'&&!done){pickd.Room=key;chip.Room=3;lib.used=true;dlg.close();setTool('Room');return}const t={furniture:'Furniture',door:'Door',window:'Window'}[kind];lib.used=true;dlg.close();if(done)done(key);else{pickd[t]=key;setTool(t)}},
   shot3:()=>{dlg.close();if(mode==='2d')setMode(small.matches?'3d':'both');setTimeout(picture3,400)},
   calc:calcList,pickcalc:b=>openCalc(b.dataset.id),cf:b=>{calc.f=+b.dataset.i;calc.typing=false;calcView()},ctype:b=>{calc.f=+b.dataset.i;calc.typing=true;calcView()},
@@ -887,5 +897,5 @@ if(location.protocol.startsWith('http')){
   const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l);
   navigator.serviceWorker?.register('sw.js').catch(e=>console.warn(e));
 }
-PM.app={onReading,toScreen:S,furnish:k=>{pickd.Furniture=k;quick=true;setTool('Furniture')},get space(){return space},get plan(){return plan},get sel(){return sel}};
+PM.app={onReading,toScreen:S,furnish:k=>{pickd.Furniture=k;quick=true;setTool('Furniture')},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
 })(globalThis.PM=globalThis.PM||{});

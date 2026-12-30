@@ -540,7 +540,7 @@ function clean(d){
     }else if(['column','stairs','furniture'].includes(i.type)){
       if(!p)continue;o.p=p;o.w=num(i.w,1,.05,50);o.l=num(i.l,1,.05,50);o.rot=num(i.rot,0,-360,360);
       if(i.type==='stairs')o.steps=Math.round(num(i.steps,12,1,60));
-      if(num(i.tall,null,.2,5))o.tall=i.tall;if(typeof i.lay==='string'&&/^[a-z0-9]{1,16}$/.test(i.lay))o.lay=i.lay;
+      if(num(i.tall,null,.2,5))o.tall=i.tall;if(typeof i.who==='string'&&Object.hasOwn(PM.lib.FOLK,i.who))o.who=i.who;if(typeof i.lay==='string'&&/^[a-z0-9]{1,16}$/.test(i.lay))o.lay=i.lay;
       if(i.type==='furniture')o.piece=Object.hasOwn(PIECES,i.piece)?i.piece:'Table';
     }else if(i.type==='text'){if(!p)continue;o.p=p;o.s=str(i.s,'Note');o.level=!!i.level}
     else if(i.type==='grid'){const at=num(i.at,null,-1e5,1e5);if(at===null)continue;o.at=at;o.axis=i.axis==='h'?'h':'v';if(i.auto)o.auto=true}
