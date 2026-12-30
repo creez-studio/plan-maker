@@ -172,10 +172,16 @@ function restsOn(plan,i,k){                             // the wall an end stand
   return null;
 }
 // Runs a change to the rooms, then moves the wall ends that stood against them.
+const boxOf=r=>[Math.min(...r.pts.map(p=>p[0])),Math.min(...r.pts.map(p=>p[1])),Math.max(...r.pts.map(p=>p[0])),Math.max(...r.pts.map(p=>p[1]))];
 function carry(plan,fn){
   const held=[];for(const i of segItems(plan))for(const k of ENDS){const on=restsOn(plan,i,k);if(on)held.push({i,k,on,was:[...i[k]],dir:edge({pts:[i.a,i.b]},0).u,n:node(plan,i,k)})}
   const nodes=[];for(const i of segItems(plan))for(const k of ENDS){const n=node(plan,i,k);if(n.length>1)nodes.push(n)}
+  const goods=[];for(const i of plan.items)if(i.type==='furniture'&&!i.lay){
+    const r=plan.rooms.find(r=>inside(i.p,r.pts));if(!r)continue;const b=boxOf(r),q={i,r,f:[0,1].map(k=>(i.p[k]-b[k])/(b[k+2]-b[k]||1))};
+    r.pts.forEach((_,w)=>{const e=edge(r,w),d=-((i.p[0]-e.a[0])*e.out[0]+(i.p[1]-e.a[1])*e.out[1]);if(d<Math.min(i.w,i.l)/2+.12||Math.abs(d-i.l/2)<.06||Math.abs(d-i.w/2)<.06)(q.on||(q.on=[])).push({w,d})});goods.push(q);
+  }
   fn();
+  for(const{i,r,f,on}of goods){const b=boxOf(r);i.p=[0,1].map(k=>b[k]+f[k]*(b[k+2]-b[k]));for(const{w,d}of on||[]){const e=edge(r,w),n=-((i.p[0]-e.a[0])*e.out[0]+(i.p[1]-e.a[1])*e.out[1]);i.p=[i.p[0]-e.out[0]*(d-n),i.p[1]-e.out[1]*(d-n)]}}
   const put=(h,p)=>{h.n.forEach(([o,m])=>{o[m]=[...p]});h.done=true};
   const base=h=>{if(h.on.o){const e=edge({pts:[h.on.o.a,h.on.o.b]},0);return{e,s:Math.min(h.on.s,e.len),d:0}}
     const e=edge(h.on.r,h.on.w),t=h.on.r.walls[h.on.w].thick||plan.wall;return{e,s:h.on.end!=null?e.len+h.on.end:h.on.mid?h.on.s:Math.min(h.on.s,e.len),d:h.on.mid?t/2:0}};
@@ -428,13 +434,7 @@ function openingShape(room,o,t){
   const e=hostEdge(room,o),at=(s,d)=>[e.a[0]+e.u[0]*s+e.out[0]*d,e.a[1]+e.u[1]*s+e.out[1]*d];
   const s0=o.pos,s1=o.pos+o.width,r={rect:[at(s0,0),at(s1,0),at(s1,t),at(s0,t)],mid:[at(s0,t/2),at(s1,t/2)]};
   r.lines=[];
-  if(o.type==='window')r.lines.push([at(s0,0),at(s1,0)],r.mid,[at(s0,t),at(s1,t)]);
-  else if(o.style==='sliding'){const m=(s0+s1)/2,g=o.width*.06;r.lines.push([at(s0,t*.4),at(m+g,t*.4)],[at(m-g,t*.6),at(s1,t*.6)])}
-  else{
-    const d0=o.outward?t:0,k=o.outward?1:-1;
-    const leaf=(h,sg,w)=>{const arc=[];for(let i=0;i<=16;i++){const a=i/16*Math.PI/2;arc.push(at(h+sg*w*Math.sin(a),d0+k*w*Math.cos(a)))}r.lines.push([at(h,d0),arc[0]],arc)};
-    if(o.style==='double'){leaf(s0,1,o.width/2);leaf(s1,-1,o.width/2)}else leaf(o.right?s1:s0,o.right?-1:1,o.width);
-  }
+  r.lines=PM.lib.openLines(o,t).map(l=>l.map(([x,d])=>at(s0+x,d)));
   return r;
 }
 
@@ -493,6 +493,7 @@ function faces(plan){
 const FR=['','⅛','¼','⅜','½','⅝','¾','⅞'];
 function fmt(m,unit){
   if(unit==='mm')return Math.round(m*1000)+' mm';
+  if(unit==='cm')return(Math.round(m*1000)/10)+' cm';
   if(unit==='ft'){const e=Math.round(m/.0254*8),ft=Math.floor(e/96),r=e-ft*96;return ft+'′ '+Math.floor(r/8)+FR[r%8]+'″'}
   return m.toFixed(3)+' m';
 }
@@ -502,7 +503,7 @@ function parse(text,unit){
   FR.forEach((f,i)=>{if(f)s=s.replace(f,' '+i+'/8')});
   let m=s.match(/^(\d*\.?\d+)\s*(mm|cm|m)$/);
   if(m)return m[1]*{mm:.001,cm:.01,m:1}[m[2]];
-  if(unit!=='ft'){m=s.match(/^\d*\.?\d+$/);if(m)return s*(unit==='mm'?.001:1)}
+  if(unit!=='ft'){m=s.match(/^\d*\.?\d+$/);if(m)return s*({mm:.001,cm:.01}[unit]||1)}
   m=s.match(/^(?:(\d*\.?\d+)\s*(?:'|ft))?\s*(?:(\d*\.?\d+)(?!\s*\/)\s*)?(?:(\d+)\s*\/\s*(\d+)\s*)?("|in)?$/);
   if(m&&(m[1]||m[2]||m[3])){
     if(!m[1]&&!m[5]&&m[2]&&!m[3])return m[2]*.3048;    // a plain number means feet
@@ -516,15 +517,15 @@ function parse(text,unit){
 function clean(d){
   const num=(v,f=null,lo=0,hi=1000)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi?v:f,str=(v,f)=>typeof v==='string'&&v.trim()?v.trim().slice(0,60):f;
   if(!d||!Array.isArray(d.rooms))throw Error('This is not a Plan Maker file');
-  const seen=new Set(),keepId=v=>{let i=typeof v==='string'&&/^[a-z0-9]{1,16}$/.test(v)&&!seen.has(v)?v:uid();seen.add(i);return i},plan={id:str(d.id,uid()),name:str(d.name,'Untitled plan'),unit:['m','mm','ft'].includes(d.unit)?d.unit:'m',wall:num(d.wall,.15,.01,2),updated:num(d.updated,Date.now(),0,1e15),rooms:[],items:[],show:{},joins:[],checks:{},okay:[]},list=v=>Array.isArray(v)&&v.length<200&&v.some(x=>x!=null)?v.map(x=>num(x)):null;
-  const opening=(o,wall)=>({id:uid(),type:o.type==='window'?'window':'door',...(wall===undefined?{}:{wall}),style:['double','sliding'].includes(o.style)?o.style:'single',pos:num(o.pos,0),width:num(o.width,.9,.05),height:num(o.height,2.1),sill:num(o.sill,0),right:!!o.right,outward:!!o.outward});
+  const seen=new Set(),keepId=v=>{let i=typeof v==='string'&&/^[a-z0-9]{1,16}$/.test(v)&&!seen.has(v)?v:uid();seen.add(i);return i},plan={id:str(d.id,uid()),name:str(d.name,'Untitled plan'),unit:['m','cm','mm','ft'].includes(d.unit)?d.unit:'m',wall:num(d.wall,.15,.01,2),updated:num(d.updated,Date.now(),0,1e15),rooms:[],items:[],show:{},joins:[],checks:{},okay:[]},list=v=>Array.isArray(v)&&v.length<200&&v.some(x=>x!=null)?v.map(x=>num(x)):null;
+  const opening=(o,wall)=>({id:uid(),type:o.type==='window'?'window':'door',...(wall===undefined?{}:{wall}),style:Object.hasOwn(o.type==='window'?PM.lib.WINDOWS:PM.lib.DOORS,o.style)?o.style:'single',pos:num(o.pos,0),width:num(o.width,.9,.05),height:num(o.height,2.1),sill:num(o.sill,0),right:!!o.right,outward:!!o.outward});
   d.rooms.forEach((r,k)=>{
     const pts=(r.pts||[]).map(p=>[num(p&&p[0],NaN,-1e5,1e5),num(p&&p[1],NaN,-1e5,1e5)]),n=pts.length;
     if(n<3||n>200||pts.some(p=>p.some(Number.isNaN)))return;
     const idx=v=>Number.isInteger(v)&&v>=0&&v<n;
     plan.rooms.push({id:keepId(r.id),name:str(r.name,'Room '+(k+1)),height:num(r.height)||null,pts,
       walls:pts.map((_,i)=>{const w=(r.walls||[])[i]||{};const o={len:num(w.len)||null,axis:['h','v'].includes(w.axis)?w.axis:null};if(num(w.thick,null,.01,2))o.thick=w.thick;if(list(w.parts))o.parts=list(w.parts);if(w.sum)o.sum=true;return o}),
-      angles:(Array.isArray(r.angles)?r.angles:[]).filter(g=>g&&idx(g.v)&&num(g.deg,null,5,355)).map(g=>({v:g.v,deg:g.deg})),
+      ...(r.layout&&typeof r.layout.type==='string'&&(!PM.layout||Object.hasOwn(PM.layout.TYPES,r.layout.type))?{layout:{type:r.layout.type,v:Math.round(num(r.layout.v,0,0,99))}}:{}),angles:(Array.isArray(r.angles)?r.angles:[]).filter(g=>g&&idx(g.v)&&num(g.deg,null,5,355)).map(g=>({v:g.v,deg:g.deg})),
       diags:(r.diags||[]).filter(x=>x&&idx(x.a)&&idx(x.b)&&x.a!==x.b).map(x=>({a:x.a,b:x.b,len:num(x.len)||null})),
       openings:(r.openings||[]).filter(o=>o&&idx(o.wall)).map(o=>opening(o,o.wall))});
   });
@@ -539,12 +540,14 @@ function clean(d){
     }else if(['column','stairs','furniture'].includes(i.type)){
       if(!p)continue;o.p=p;o.w=num(i.w,1,.05,50);o.l=num(i.l,1,.05,50);o.rot=num(i.rot,0,-360,360);
       if(i.type==='stairs')o.steps=Math.round(num(i.steps,12,1,60));
-      if(i.type==='furniture')o.piece=PIECES[i.piece]?i.piece:'Table';
+      if(num(i.tall,null,.2,5))o.tall=i.tall;if(typeof i.lay==='string'&&/^[a-z0-9]{1,16}$/.test(i.lay))o.lay=i.lay;
+      if(i.type==='furniture')o.piece=Object.hasOwn(PIECES,i.piece)?i.piece:'Table';
     }else if(i.type==='text'){if(!p)continue;o.p=p;o.s=str(i.s,'Note');o.level=!!i.level}
     else if(i.type==='grid'){const at=num(i.at,null,-1e5,1e5);if(at===null)continue;o.at=at;o.axis=i.axis==='h'?'h':'v';if(i.auto)o.auto=true}
     else continue;
     plan.items.push(o);
   }
+  plan.view3={roof:['open','flat','slope','gable'].includes(d.view3?.roof)?d.view3.roof:'open'};for(const k of['cut','trees','people'])plan.view3[k]=typeof d.view3?.[k]==='boolean'?d.view3[k]:VIEW3[k];
   for(const k in SHOW)plan.show[k]=typeof d.show?.[k]==='boolean'?d.show[k]:SHOW[k];
   const R=new Map(plan.rooms.map(r=>[r.id,r]));
   if(Array.isArray(d.joins)){for(const j of d.joins)if(j&&R.get(j.a)?.walls[j.ai]&&R.get(j.b)?.walls[j.bi]&&j.a!==j.b)plan.joins.push({a:j.a,ai:j.ai,b:j.b,bi:j.bi,f:[!!j.f?.[0],!!j.f?.[1]],k:j.k?1:0})}
@@ -554,8 +557,8 @@ function clean(d){
   return plan;
 }
 const SHOW={shade:true,centre:true,dims:true,furniture:true,contours:true};
-const PIECES={Bed:[1.6,2],Sofa:[2,.85],Armchair:[.8,.8],Table:[1.5,.9],Wardrobe:[1.8,.6],Counter:[2.4,.6],WC:[.4,.7],Basin:[.6,.45],Shower:[.9,.9]};
-const newPlan=name=>({id:uid(),name,unit:'m',wall:.15,updated:Date.now(),rooms:[],items:[],show:{...SHOW},joins:[],checks:{},okay:[]});
+const PIECES=PM.lib.PIECES,VIEW3={roof:'open',cut:false,trees:true,people:true};
+const newPlan=name=>({id:uid(),name,unit:'cm',wall:.15,updated:Date.now(),rooms:[],items:[],show:{...SHOW},view3:{...VIEW3},joins:[],checks:{},okay:[]});
 
-PM.geo={solveRooms,settle,group,groups,partner,joinRoom,separate,node,restsOn,carry,moveEnds,explode,rejoin,same,along,parts,setPart,forgetParts,centreRun,cornerAngle,outside,issues,hostEdge,hostThick,hosts,wallBox,isSeg,isBox,place,boxPts,moveItem,segments,trim,offset,gridFromWalls,PIECES,uid,area,edge,perimeter,inside,segDist,crosses,makeRoom,solve,mismatch,wallLength,nextUnmeasured,fitOpening,outer,labelPoint,bounds,snapRoom,move,openingShape,faces,fmt,fmtArea,parse,clean,newPlan};
+PM.geo={facing,solveRooms,settle,group,groups,partner,joinRoom,separate,node,restsOn,carry,moveEnds,explode,rejoin,same,along,parts,setPart,forgetParts,centreRun,cornerAngle,outside,issues,hostEdge,hostThick,hosts,wallBox,isSeg,isBox,place,boxPts,moveItem,segments,trim,offset,gridFromWalls,PIECES,uid,area,edge,perimeter,inside,segDist,crosses,makeRoom,solve,mismatch,wallLength,nextUnmeasured,fitOpening,outer,labelPoint,bounds,snapRoom,move,openingShape,faces,fmt,fmtArea,parse,clean,newPlan};
 })(globalThis.PM=globalThis.PM||{});

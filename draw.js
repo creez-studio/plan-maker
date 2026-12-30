@@ -5,21 +5,8 @@
 const G=PM.geo,FLOOR='#d9d9d8',PAPER='#f3f3f2';
 const letters=i=>{let s='';for(i++;i>0;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s};
 
-const oval=(f,x,y,rx,ry)=>Array.from({length:25},(_,i)=>f(x+rx*Math.cos(i/12*Math.PI),y+ry*Math.sin(i/12*Math.PI)));
 const box=(f,x,y,w,l)=>[f(x,y),f(x+w,y),f(x+w,y+l),f(x,y+l),f(x,y)];
-function furniture(i){                                  // local coordinates, back of the piece at the top
-  const f=G.place(i),W=i.w,L=i.l,x=-W/2,y=-L/2,o=[box(f,x,y,W,L)],add=(...a)=>o.push(...a);
-  if(i.piece==='Bed'){const m=W*.06,p=(W-3*m)/2;add(box(f,x+m,y+m,p,L*.2),box(f,x+2*m+p,y+m,p,L*.2),[f(x,y+L*.32),f(-x,y+L*.32)])}
-  if(i.piece==='Sofa'){const n=Math.max(2,Math.round(W/.7)),b=L*.25;add([f(x,y+b),f(-x,y+b)]);for(let k=1;k<n;k++)add([f(x+W*k/n,y+b),f(x+W*k/n,-y)])}
-  if(i.piece==='Armchair')add([f(x+W*.18,-y),f(x+W*.18,y+L*.22),f(-x-W*.18,y+L*.22),f(-x-W*.18,-y)]);
-  if(i.piece==='Table'){const s=.4,n=Math.max(1,Math.round(W/.75));for(let k=0;k<n;k++){const c=x+W*(k+.5)/n-s/2;add(box(f,c,y-s-.05,s,s),box(f,c,-y+.05,s,s))}if(L>=.8)add(box(f,x-s-.05,-s/2,s,s),box(f,-x+.05,-s/2,s,s))}
-  if(i.piece==='Wardrobe'){add([f(x,0),f(-x,0)]);const n=Math.floor(W/.12);for(let k=1;k<n;k++)add([f(x+W*k/n,y+L*.2),f(x+W*k/n,-y-L*.2)])}
-  if(i.piece==='Counter'){add(box(f,x+W*.08,y+L*.2,Math.min(.55,W*.3),L*.6),oval(f,-x-W*.12,-L*.2,L*.13,L*.13),oval(f,-x-W*.12,L*.2,L*.13,L*.13))}
-  if(i.piece==='WC'){o.length=0;add(box(f,x,y,W,L*.28),oval(f,0,y+L*.64,W*.46,L*.35))}
-  if(i.piece==='Basin')add(oval(f,0,L*.05,W*.36,L*.32));
-  if(i.piece==='Shower')add([f(x,y),f(-x,-y)],[f(-x,y),f(x,-y)],oval(f,0,0,.05,.05));
-  return o;
-}
+function furniture(i){const f=G.place(i);return PM.lib.symbol(i).map(s=>({pts:s.pts.map(([x,y])=>f(x,y)),fill:s.fill}))}
 function gridLines(plan){
   const g={v:[],h:[]};for(const i of plan.items)if(i.type==='grid')g[i.axis].push(i);
   g.v.sort((a,b)=>a.at-b.at);g.h.sort((a,b)=>a.at-b.at);
@@ -37,15 +24,15 @@ function scene(plan,u,{all=false,names=true,legend=false}={}){
   const line=(pts,layer,o={})=>out.push({k:'line',pts,layer,w:1,...o}),circle=(p,r,layer,o={})=>out.push({k:'circle',p,r,layer,w:1,...o});
   const text=(p,s,h,layer,o={})=>out.push({k:'text',p,s:String(s),h:h*u,a:0,align:'middle',layer,...o});
   const up=a=>{while(a>Math.PI/2-.01)a-=Math.PI;while(a<-Math.PI/2-.01)a+=Math.PI;return a};
-  const fmt=m=>plan.unit==='m'?m.toFixed(2):G.fmt(m,plan.unit).replace(' mm','');
+  const fmt=m=>plan.unit==='m'?m.toFixed(2):G.fmt(m,plan.unit).replace(/ [cm]m$/,'');
   const slash=(p,layer)=>line([[p[0]-4*u,p[1]+4*u],[p[0]+4*u,p[1]-4*u]],layer);
-  if(show.furniture)for(const i of plan.items)if(i.type==='furniture')furniture(i).forEach((pts,k)=>line(pts,'FURNITURE',{w:.8,fill:k<9&&pts.length>4?'#ffffff':null,alpha:.7,color:'#4a4a4a',id:i.id}));
+  if(show.furniture)for(const i of plan.items)if(i.type==='furniture')for(const p of furniture(i))line(p.pts,'FURNITURE',{w:.8,fill:p.fill?'#ffffff':null,alpha:.75,color:'#4a4a4a'});
   for(const i of plan.items)if(i.type==='stairs'){
     const f=G.place(i),W=i.w,L=i.l;line(box(f,-W/2,-L/2,W,L),'STAIRS',{fill:'#ffffff'});
     for(let k=1;k<i.steps;k++){const y=L/2-L*k/i.steps;line([f(-W/2,y),f(W/2,y)],'STAIRS',{w:.8})}
     const h=Math.min(.18,W*.2);line([f(0,L/2-.08),f(0,-L/2+.08)],'STAIRS');line([f(-h,-L/2+.08+h*1.4),f(0,-L/2+.08),f(h,-L/2+.08+h*1.4)],'STAIRS');
   }
-  for(const h of G.hosts(plan))for(const o of h.openings)for(const pts of G.openingShape(h,o,G.hostThick(h,plan,o)).lines)line(pts,'OPENINGS');
+  for(const h of G.hosts(plan))for(const o of h.openings)for(const pts of G.openingShape(h,o,G.hostThick(h,plan,o)).lines)line(pts,'OPENINGS',{dash:PM.lib.kindOf(o).dash?'dash':null});
   for(const i of plan.items)if(i.type==='line'){
     if(i.style==='centre'){if(show.centre)line([i.a,i.b],'CENTRE',{dash:'centre',color:'#555'})}
     else line([i.a,i.b],'LINES',{w:i.style==='thick'?2.6:1,dash:i.style==='dashed'?'dash':null});
@@ -200,5 +187,5 @@ function paint(c,plan,view,k,opts={}){
   const list=scene(plan,1/k,opts),under=i=>i.layer==='FURNITURE'||i.layer==='STAIRS';
   strokes(c,list.filter(under),1/k);solids(c,plan);strokes(c,list.filter(i=>!under(i)),1/k);
 }
-PM.draw={scene,extent,paint,ground,gridNames,gridFrame,DASH};
+PM.draw={land:height,scene,extent,paint,ground,gridNames,gridFrame,DASH};
 })(globalThis.PM=globalThis.PM||{});
