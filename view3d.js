@@ -148,8 +148,8 @@ function scenery(m,plan,B){
 }
 
 // ---- Drawn trees and people ----
-let art=null;const CW=384,CH=576,PW=256,PH=384,AW=2048,NAMES=Object.keys(PM.lib.FOLK),AH=CH+Math.ceil(NAMES.length/8)*PH;
-const CELL={};['oak','birch','pine','palm','shrub'].forEach((k,i)=>{CELL[k]=[i*CW,0,CW,CH]});NAMES.forEach((k,i)=>{CELL[k]=[(i%8)*PW,CH+Math.floor(i/8)*PH,PW,PH]});
+let art=null;const CW=384,CH=576,PW=288,PH=384,AW=2048,NAMES=Object.keys(PM.lib.FOLK),AH=CH+Math.ceil(NAMES.length/7)*PH;
+const CELL={};['oak','birch','pine','palm','shrub'].forEach((k,i)=>{CELL[k]=[i*CW,0,CW,CH]});NAMES.forEach((k,i)=>{CELL[k]=[(i%7)*PW,CH+Math.floor(i/7)*PH,PW,PH]});
 function sprites(){
   if(art)return art;const c=document.createElement('canvas');c.width=AW;c.height=AH;let x=c.getContext('2d');let s=11;const rnd=()=>(s=(s*16807)%2147483647)/2147483647,R=(a,b)=>a+(b-a)*rnd();x.lineCap=x.lineJoin='round';
   const cell=(k,fn)=>{const[a,b,w,h]=CELL[k];x.save();x.beginPath();x.rect(a+1,b+1,w-2,h-2);x.clip();x.translate(a+w/2,b+h-6);fn();x.restore()};

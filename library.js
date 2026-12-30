@@ -113,7 +113,7 @@ const SEATED=['Sit','SitW','SitPhone','SitRead','SitTalk'],WORKING=['SitType','S
 function person(key,x,y,deg,z=0,near=.42){
   const f=FOLK[key];if(!f)return;const list=[];
   for(const o of[f[1],f[3]&&(key==='Pair'?{arms:[[-.2,.3],[.24,.12]],...f[3]}:{...f[3]})])if(o)for(const p of planFigure(o)){const m=([a,b])=>[a+(o.x||0),b];list.push(p.line?{line:p.line.map(m)}:p.map(m))}
-  at(x,y,deg,()=>{for(const p of list)p.line?put({line:p.line,plan:true}):put({flat:true,plan:true,poly:p});put({bill:key,person:true,near,x:0,y:0,z,w:1.3,h:1.95,real:f[2],tops:list.filter(p=>!p.line)})});
+  at(x,y,deg,()=>{for(const p of list)p.line?put({line:p.line,plan:true}):put({flat:true,plan:true,poly:p});put({bill:key,person:true,near,x:0,y:0,z,w:1.48,h:1.975,real:f[2],tops:list.filter(p=>!p.line)})});
 }
 // Who uses each piece, and where: [people to choose from, x, y, facing, seat height above a chair]
 const n1=(W,s)=>Math.max(1,Math.round(W/s)),mid1=(W,s)=>{const n=n1(W,s);return-W/2+W*(Math.floor(n/2)+.5)/n};
