@@ -1,32 +1,46 @@
-// PDF (to scale), PNG and DXF (real size, millimetres) writers.
+// PDF (to scale), PNG, DXF and DWG (real size, millimetres) writers.
 (function(PM){
 'use strict';
 const G=PM.geo,D=PM.draw;
 const FRAC={'⅛':'1/8','¼':'1/4','⅜':'3/8','½':'1/2','⅝':'5/8','¾':'3/4','⅞':'7/8'};
 const plain=s=>s.replace(/[⅛¼⅜½⅝¾⅞]/g,c=>' '+FRAC[c]).replace(/′/g,"'").replace(/″/g,'"').replace(/≈ ?/g,'~').replace(/[–—−]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"');
 
-// ---- DXF, R12 so every CAD program opens it ----
-function dxf(plan){
-  const o=[],put=(...a)=>{for(let i=0;i<a.length;i+=2)o.push(a[i],a[i+1])},n=v=>(v*1000).toFixed(3);
-  const esc=s=>[...s].map(c=>c.charCodeAt(0)<127&&c>=' '?c:[...Array(c.length)].map((_,i)=>'\\U+'+c.charCodeAt(i).toString(16).toUpperCase().padStart(4,'0')).join('')).join('');
-  const line=(a,b,l,t)=>put(0,'LINE',8,l,...(t?[6,t]:[]),10,n(a[0]),20,n(-a[1]),30,0,11,n(b[0]),21,n(-b[1]),31,0);
-  const layers=[['WALLS',7],['OPENINGS',5],['STAIRS',7],['FURNITURE',8],['LINES',7],['CENTRE',1],['GRID',7],['SECTIONS',7],['DIMENSIONS',8],['ROOMS',7],['TEXT',7]];
+// ---- The drawing both CAD files are made from: real size, millimetres, y up ----
+const TYPES=[['CONTINUOUS','Solid line',[]],['DASHED','Dashed',[200,-120]],['CENTER','Centre line',[500,-100,80,-100]]];
+const LAYERS=[['WALLS',7],['OPENINGS',5],['STAIRS',7],['FURNITURE',8],['LINES',7],['CENTRE',1,'CENTER'],['GRID',7],['SECTIONS',7],['DIMENSIONS',8],['ROOMS',7],['TEXT',7]].map(([n,c,t])=>[n,c,t||'CONTINUOUS']);
+const cadText=s=>[...plain(s)].map(c=>c.charCodeAt(0)<127&&c>=' '?c:[...Array(c.length)].map((_,i)=>'\\U+'+c.charCodeAt(i).toString(16).toUpperCase().padStart(4,'0')).join('')).join('');
+function drawing(plan){
+  const mm=v=>Math.round(v*1e6)/1000,at=p=>[mm(p[0]),mm(-p[1])],out=[],line=(a,b,layer,type)=>out.push({k:'line',a:at(a),b:at(b),layer,type});
   const list=D.scene({...plan,show:{...plan.show,centre:true,dims:true,furniture:true}},.01,{all:true}),b=D.extent(list,plan)||[0,0,1,1];
-  put(0,'SECTION',2,'HEADER',9,'$ACADVER',1,'AC1009',9,'$EXTMIN',10,n(b[0]),20,n(-b[3]),30,0,9,'$EXTMAX',10,n(b[2]),20,n(-b[1]),30,0,0,'ENDSEC');
-  put(0,'SECTION',2,'TABLES',0,'TABLE',2,'LTYPE',70,3);
-  for(const[name,about,p]of[['CONTINUOUS','Solid line',[]],['DASHED','Dashed',[200,-120]],['CENTER','Centre line',[500,-100,80,-100]]]){put(0,'LTYPE',2,name,70,0,3,about,72,65,73,p.length,40,p.reduce((x,y)=>x+Math.abs(y),0));for(const v of p)put(49,v)}
-  put(0,'ENDTAB',0,'TABLE',2,'LAYER',70,layers.length);for(const[l,c]of layers)put(0,'LAYER',2,l,70,0,62,c,6,l==='CENTRE'?'CENTER':'CONTINUOUS');put(0,'ENDTAB',0,'ENDSEC');
-  put(0,'SECTION',2,'ENTITIES');
   for(const[a,c]of G.faces(plan))line(a,c,'WALLS');
   for(const h of G.hosts(plan))for(const w of h.openings){const q=G.openingShape(h,w,G.hostThick(h,plan,w)).rect;line(q[0],q[3],'WALLS');line(q[1],q[2],'WALLS')}
   for(const i of list){
     if(i.k==='line')for(let j=0;j<i.pts.length-1;j++)line(i.pts[j],i.pts[j+1],i.layer,{dash:'DASHED',centre:'CENTER'}[i.dash]);
-    else if(i.k==='circle')put(0,'CIRCLE',8,i.layer,10,n(i.p[0]),20,n(-i.p[1]),30,0,40,n(i.r));
-    else put(0,'TEXT',8,i.layer,10,n(i.p[0]),20,n(-i.p[1]),30,0,40,n(i.h),1,esc(plain(i.s)),50,(-i.a*180/Math.PI).toFixed(3),72,i.align==='start'?0:1,73,2,11,n(i.p[0]),21,n(-i.p[1]),31,0);
+    else if(i.k==='circle')out.push({k:'circle',p:at(i.p),r:mm(i.r),layer:i.layer});
+    else out.push({k:'text',p:at(i.p),h:mm(i.h),a:-i.a,s:cadText(i.s),mid:i.align!=='start',layer:i.layer});
+  }
+  return{types:TYPES,layers:LAYERS,min:[mm(b[0]),mm(-b[3])],max:[mm(b[2]),mm(-b[1])],list:out};
+}
+// ---- DXF, R12 so every CAD program opens it ----
+function dxf(plan){
+  const d=drawing(plan),o=[],put=(...a)=>{for(let i=0;i<a.length;i+=2)o.push(a[i],a[i+1])},n=v=>v.toFixed(3);
+  put(0,'SECTION',2,'HEADER',9,'$ACADVER',1,'AC1009',9,'$EXTMIN',10,n(d.min[0]),20,n(d.min[1]),30,0,9,'$EXTMAX',10,n(d.max[0]),20,n(d.max[1]),30,0,0,'ENDSEC');
+  put(0,'SECTION',2,'TABLES',0,'TABLE',2,'LTYPE',70,d.types.length);
+  for(const[name,about,p]of d.types){put(0,'LTYPE',2,name,70,0,3,about,72,65,73,p.length,40,p.reduce((x,y)=>x+Math.abs(y),0));for(const v of p)put(49,v)}
+  put(0,'ENDTAB',0,'TABLE',2,'LAYER',70,d.layers.length);for(const[l,c,t]of d.layers)put(0,'LAYER',2,l,70,0,62,c,6,t);put(0,'ENDTAB',0,'ENDSEC');
+  put(0,'SECTION',2,'ENTITIES');
+  for(const i of d.list){
+    if(i.k==='line')put(0,'LINE',8,i.layer,...(i.type?[6,i.type]:[]),10,n(i.a[0]),20,n(i.a[1]),30,0,11,n(i.b[0]),21,n(i.b[1]),31,0);
+    else if(i.k==='circle')put(0,'CIRCLE',8,i.layer,10,n(i.p[0]),20,n(i.p[1]),30,0,40,n(i.r));
+    else put(0,'TEXT',8,i.layer,10,n(i.p[0]),20,n(i.p[1]),30,0,40,n(i.h),1,i.s,50,(i.a*180/Math.PI).toFixed(3),72,i.mid?1:0,73,2,11,n(i.p[0]),21,n(i.p[1]),31,0);
   }
   put(0,'ENDSEC',0,'EOF');
   return o.join('\r\n')+'\r\n';
 }
+// ---- DWG. The writer is large, so it is only loaded when it is needed ----
+let writer=null;
+const loadDwg=src=>writer||=PM.dwg?Promise.resolve():new Promise((r,j)=>{const s=document.createElement('script');s.src=src;s.onload=()=>r();s.onerror=()=>{writer=null;s.remove();j(Error('DWG writer not loaded'))};document.head.append(s)});
+async function dwg(plan){await loadDwg('dwg.js');return PM.dwg(drawing(plan))}
 
 // ---- PDF ----
 const HW=('278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584').split(' ').map(Number);
@@ -107,5 +121,5 @@ function png(plan){
   x.setTransform(k*z,0,0,k*z,-view[0]*k*z,-view[1]*k*z);D.paint(x,plan,view,k,o);
   return new Promise((r,j)=>c.toBlob(b=>b?r(b):j(Error('Picture too large')),'image/png'));
 }
-PM.out={dxf,pdf,png,backdrop};
+PM.out={drawing,dxf,dwg,pdf,png,backdrop};
 })(globalThis.PM=globalThis.PM||{});

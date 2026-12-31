@@ -20,14 +20,15 @@ const issuesOf=(k,v)=>bad.filter(b=>b.walls.some(w=>k==='item'?w.item===v:w.room
 const fix=r=>G.settle(plan,r);
 const exists=()=>sel&&(sel.kind==='check'?true:sel.kind==='opening'?!!opening():sel.kind==='item'?!!item():sel.kind==='diag'?!!room()?.diags[sel.i]:!!room());
 
+const blank=()=>({...G.newPlan('Project 1'),temp:true});   // stands in until the first project is made, never saved or listed
 function load(){
   let d={};try{d=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){console.warn(e)}
   for(const p of d.plans||[])try{plans.push(G.clean(p))}catch(e){console.warn(e)}
-  if(!plans.length)plans=[G.newPlan('My plan')];
+  if(!plans.length)plans=[blank()];
   plan=plans.find(p=>p.id===d.current)||plans[0];
 }
 function save(){
-  try{localStorage.setItem(KEY,JSON.stringify({plans,current:plan.id}))}
+  try{localStorage.setItem(KEY,JSON.stringify({plans:plans.filter(p=>!p.temp),current:plan.id}))}
   catch(e){toast('This plan could not be saved on this device. Use Export, then Backup file, to keep it.')}
 }
 let before=null;
@@ -35,7 +36,7 @@ const begin=()=>{before=JSON.stringify(plan)};
 function commit(){
   relay();
   const now=JSON.stringify(plan);
-  if(before&&before!==now){undo.push(before);if(undo.length>100)undo.shift();redo=[];plan.updated=Date.now();save()}
+  if(before&&before!==now){undo.push(before);if(undo.length>100)undo.shift();redo=[];plan.updated=Date.now();delete plan.temp;save()}
   before=null;render();
 }
 const laid=new Map(),layKey=r=>JSON.stringify([r.layout,r.pts.map((_,i)=>G.edge(r,i).len.toFixed(3)),r.openings.map(({id,...o})=>o)]);
@@ -49,7 +50,8 @@ function step(from,to){
   if(!exists())select(null,true);learn();
   draft=null;pick=null;typing=false;save();render();
 }
-function openPlan(p){if(lib)closeLib(true);space1=null;plan=p;learn();undo=[];redo=[];sel=field=draft=pick=null;typing=false;setTool('Select');save();fit()}
+function usePlan(p){if(lib)closeLib(true);space1=null;plan=p;learn();undo=[];redo=[];sel=field=draft=pick=null;typing=false;setTool('Select');save();fit()}
+function openPlan(p){usePlan(p);closeHome()}
 
 function select(s,quiet){
   if(lib?.done&&JSON.stringify(s)!==lib.sel)closeLib(true);
@@ -234,6 +236,7 @@ function onReading({mode,parts,result}){
   if(navigator.userActivation?.hasBeenActive!==false)navigator.vibrate?.(30);
   readings.unshift({t:Date.now(),mode,v:result});readings.length=Math.min(readings.length,30);
   if(dlg.open&&calc){calcReading(mode,result);return}
+  if(atHome()){toast(fmt(result)+' received. Open a project first, then measure again.');return}
   if(dlg.open||draft||held){toast(fmt(result)+' received. Finish this step first, then measure again.');return}
   if(mode===1){toast(`Angle ${result.toFixed(1)}° received. Open Site calculator to use an angle.`);return}
   if(mode===3||mode===4){                              // area and volume carry the separate readings
@@ -617,10 +620,11 @@ function libLook(){
 }
 let fs=0;const spin=()=>{if(!fs)fs=requestAnimationFrame(()=>{fs=0;if(lib&&!PM.view3.spin($('#spin'),lib.key,drawn(lib.kind),look.turn,look.tilt,look.zoom*.88))$('.turntable').hidden=true})};
 let drawing=0;
+const allShown=()=>{const s=$('#shelf');if(s)s.classList.toggle('still',s.scrollWidth-s.clientWidth<2&&s.scrollHeight-s.clientHeight<2)};   // nothing to scroll: any finger move picks a piece up
 function libShelf(){
   const l=libSet().filter(d=>lib.q?(d.name+' '+(d.group||'')).toLowerCase().includes(lib.q):!lib.group||d.group===lib.group),s=$('#shelf'),kind=drawn(lib.kind),run=++drawing;
   $('#lib').querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',!lib.q&&b.dataset.g===lib.group));
-  s.innerHTML=l.length?l.map(d=>`<button class="tile" data-k="${d.key}" aria-pressed="${d.key===lib.key}"><i></i><span>${d.name}</span></button>`).join(''):'<p class="note">Nothing found. Try another word, such as chair or table.</p>';s.scrollTop=s.scrollLeft=0;
+  s.innerHTML=l.length?l.map(d=>`<button class="tile" data-k="${d.key}" aria-pressed="${d.key===lib.key}"><i></i><span>${d.name}</span></button>`).join(''):'<p class="note">Nothing found. Try another word, such as chair or table.</p>';s.scrollTop=s.scrollLeft=0;allShown();
   const todo=[...s.querySelectorAll('.tile')],go=()=>{if(run!==drawing)return;const t=performance.now();while(todo.length&&performance.now()-t<14){const b=todo.shift();b.firstChild.innerHTML=pic(b.dataset.k,kind)}if(todo.length)requestAnimationFrame(go);else spin()};go();   // pictures arrive a few at a time, so the list opens at once
 }
 function choosePiece(k){if(lib.key!==k){lib.key=k;look.turn=0;look.zoom=1}if(!lib.done)pickd[HOLD[lib.kind]]=k;$('#shelf').querySelectorAll('.tile').forEach(x=>x.setAttribute('aria-pressed',x.dataset.k===k));libLook()}
@@ -645,7 +649,7 @@ $('#lib').addEventListener('contextmenu',e=>{if(!e.target.closest('input'))e.pre
 function sizeLib(){
   if(!lib)return;const b=$('#lib'),m=$('main').getBoundingClientRect(),n=small.matches,st=b.style;
   st.setProperty('--w',Math.round(Math.max(260,Math.min(m.width*.55,sizes.w)))+'px');st.setProperty('--h',Math.round(Math.max(210,Math.min(m.height*.74,sizes.h*m.height)))+'px');
-  const y=b.querySelector('.lbody').getBoundingClientRect(),pv=Math.min(sizes.pv,y.height-210);b.classList.toggle('nopic',!n&&pv<70);st.setProperty('--pv',Math.max(0,pv)+'px');st.setProperty('--pw',Math.max(120,Math.min(y.width-130,sizes.pw))+'px');spin();
+  const y=b.querySelector('.lbody').getBoundingClientRect(),pv=Math.min(sizes.pv,y.height-210);b.classList.toggle('nopic',!n&&pv<70);st.setProperty('--pv',Math.max(0,pv)+'px');st.setProperty('--pw',Math.max(120,Math.min(y.width-130,sizes.pw))+'px');allShown();spin();
 }
 function grips(){
   const keep=()=>{try{localStorage.setItem(KEY+'-lib',JSON.stringify(sizes))}catch{}};
@@ -723,7 +727,7 @@ $('#lib').addEventListener('pointerdown',e=>{
 addEventListener('pointermove',e=>{
   if(!press||e.pointerId!==press.id)return;const dx=e.clientX-press.x,dy=e.clientY-press.y;
   if(!held){
-    const out=small.matches?dy<-9&&-dy>Math.abs(dx)*.8:dx<-9&&-dx>Math.abs(dy)*.8,far=Math.hypot(dx,dy);
+    const out=$('#shelf').classList.contains('still')?Math.hypot(dx,dy)>9:small.matches?dy<-9&&-dy>Math.abs(dx)*.8:dx<-9&&-dx>Math.abs(dy)*.8,far=Math.hypot(dx,dy);
     if(press.e.pointerType==='mouse'?far<6:!out){if(far>12)clearTimeout(press.wait);return}
     clearTimeout(press.wait);lift(press.e,press.k);
   }
@@ -942,7 +946,7 @@ view.addEventListener('wheel',e=>{
   else{cam.x+=e.deltaX/cam.k;cam.y+=e.deltaY/cam.k;redraw()}
 },{passive:false});
 document.addEventListener('keydown',e=>{
-  if(dlg.open)return;const typingNow=/INPUT|SELECT/.test(e.target.tagName),z=(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z';
+  if(dlg.open||atHome())return;const typingNow=/INPUT|SELECT/.test(e.target.tagName),z=(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z';
   if(held){if(e.key==='Escape')drop(false);return}
   if(e.key==='Escape'){if(lib&&!typing&&!draft&&!space1&&tool==='Select'){closeLib();return}if(typing){typing=false;render()}else if(draft||tool!=='Select'||pick||space1)ACTIONS.cancel();else select(null);return}
   if(typingNow)return;
@@ -982,20 +986,120 @@ function calcReading(mode,v){
 }
 function show(html){dlg.innerHTML=html;if(!dlg.open)dlg.showModal()}
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
-function plansDialog(){
-  show(`<div class="head"><h2>Plans</h2><button class="link" data-d="close">Close</button></div>
-  <form class="field" id="ren"><label for="pn">Name of this plan</label><div class="meas"><input id="pn" maxlength="60" autocomplete="off" value="${esc(plan.name)}"><button>Rename</button></div></form>
-  <ul class="list">${[...plans].sort((a,b)=>b.updated-a.updated).map(p=>`<li><button class="item" data-d="open" data-id="${esc(p.id)}" ${p===plan?'aria-current="true"':''}><span>${esc(p.name)}</span><span>${p===plan?'Open now':p.rooms.length+(p.rooms.length===1?' room':' rooms')}</span></button><button class="link del" data-d="del" data-id="${esc(p.id)}" aria-label="Delete ${esc(p.name)}">Delete</button></li>`).join('')}</ul>
-  <div class="row"><button class="pri" data-d="new">New plan</button><button data-d="import">Open backup file</button></div>`);
+// ---- Start page: new project, recent projects ----
+const home=$('#home'),OPEN=KEY+'-open',atHome=()=>!home.hidden;
+const seen={set:v=>{try{v?sessionStorage.setItem(OPEN,v):sessionStorage.removeItem(OPEN)}catch{}},get:()=>{try{return sessionStorage.getItem(OPEN)}catch{}}};
+let seek='';
+function closeHome(){seen.set(plan.id);if(!atHome())return;home.hidden=true;for(const e of document.querySelectorAll('header,main'))e.inert=false;$('#stage').append($('#toast'));draw3()}
+function openHome(){
+  if(held)drop(false);if(lib)closeLib(true);if(draft||tool!=='Select')ACTIONS.cancel();select(null);seen.set(null);seek='';
+  home.hidden=false;for(const e of document.querySelectorAll('header,main'))e.inert=true;$('#toast').classList.remove('on');home.append($('#toast'));homeView();home.scrollTop=0;
 }
-function exportDialog(){
-  const left=plan.rooms.reduce((s,r)=>s+r.walls.filter(w=>!w.len).length,0);
-  show(`<div class="head"><h2>Export</h2><button class="link" data-d="close">Close</button></div>
+const when=t=>{
+  const d=new Date(t),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()),ago=Math.round((day(n)-day(d))/864e5),h=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  return ago<=0?'Today, '+h:ago===1?'Yesterday, '+h:d.toLocaleDateString([],{day:'numeric',month:'short',...(d.getFullYear()===n.getFullYear()?{}:{year:'numeric'})});
+};
+const about=p=>{const n=p.rooms.length;return n?`${n} ${n===1?'room':'rooms'}, ${G.fmtArea(p.rooms.reduce((s,r)=>s+G.area(r.pts),0),p.unit)}`:G.bounds(p)?'No rooms yet':'Nothing drawn yet'};
+const mine=()=>plans.filter(p=>!p.temp).sort((a,b)=>b.updated-a.updated);
+const plus='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>',dots='<svg viewBox="0 0 24 24" aria-hidden="true"><path class="b" d="M5 12h.01M12 12h.01M19 12h.01" stroke-linecap="round"/></svg>';
+function homeView(){
+  const all=mine(),back=all.includes(plan);
+  $('#homein').innerHTML=`<div class="top"><h1>Plan Maker</h1>${back?`<button data-h="back">Back to ${esc(plan.name)}</button>`:''}</div>
+  <div class="start"><button class="fresh" data-h="new">${plus}<span>New project</span></button>
+    <button data-h="code"><strong>Open with a code</strong><span>Sent from your tablet, phone or computer</span></button>
+    <button data-h="file"><strong>Open a backup file</strong><span>A .json file saved from Plan Maker</span></button></div>
+  <div class="rhead"><h2>Recent projects</h2>${all.length>6?`<input id="seek" type="search" placeholder="Find a project" aria-label="Find a project" autocomplete="off" value="${esc(seek)}">`:''}</div>
+  <ul class="cards" id="cards"></ul>`;
+  cards();
+}
+function cards(){
+  const all=mine(),q=seek.trim().toLowerCase(),l=all.filter(p=>p.name.toLowerCase().includes(q));
+  $('#cards').innerHTML=l.map(p=>`<li><button class="proj" data-h="open" data-id="${esc(p.id)}"><canvas data-pic="${esc(p.id)}" aria-hidden="true"></canvas><strong>${esc(p.name)}</strong><span>${about(p)}</span><span>${when(p.updated)}</span></button><button class="icon more" data-h="more" data-id="${esc(p.id)}" aria-label="More for ${esc(p.name)}" title="More">${dots}</button></li>`).join('')||`<li class="none">${all.length?'No project has that name.':'Your projects will appear here. Press New project to begin.'}</li>`;
+  watch.disconnect();for(const c of home.querySelectorAll('canvas'))watch.observe(c);
+}
+// Small drawings of each project, made only when a card comes into view.
+const watch=new IntersectionObserver(l=>{for(const e of l)if(e.isIntersecting){watch.unobserve(e.target);const p=plans.find(x=>x.id===e.target.dataset.pic);if(p)try{thumb(e.target,p)}catch(err){console.warn(err)}}},{root:home,rootMargin:'200px'});
+function thumb(c,p){
+  const w=c.clientWidth||240,h=c.clientHeight||180,z=Math.min(2,devicePixelRatio||1),b=G.bounds(p),x=c.getContext('2d');c.width=w*z;c.height=h*z;if(!b)return;
+  const k=Math.min((w-28)/Math.max(.5,b[2]-b[0]),(h-28)/Math.max(.5,b[3]-b[1]),90),v=[(b[0]+b[2])/2-w/2/k,(b[1]+b[3])/2-h/2/k];
+  x.setTransform(k*z,0,0,k*z,-v[0]*k*z,-v[1]*k*z);
+  D.paint(x,{...p,items:p.items.filter(i=>!['grid','dim','section','text'].includes(i.type)),show:{...p.show,dims:false,contours:false,shade:false,centre:false}},[...v,v[0]+w/k,v[1]+h/k],k,{names:false,plain:true});
+}
+const freeName=(n,skip)=>{const has=x=>plans.some(p=>p!==skip&&!p.temp&&p.name===x);if(!has(n))return n;let i=2;while(has(`${n} (${i})`))i++;return`${n} (${i})`};
+function newDialog(){
+  let i=mine().length+1;while(plans.some(p=>!p.temp&&p.name==='Project '+i))i++;
+  const last=mine()[0]||plan,W=[.1,.15,.2,.23,.3];if(!W.some(w=>Math.abs(w-last.wall)<.001)){W.push(last.wall);W.sort((a,b)=>a-b)}
+  show(`<form id="newp"><div class="head"><h2>New project</h2><button type="button" class="link" data-d="close">Cancel</button></div>
+  <div class="field"><label for="np">Project name</label><input id="np" maxlength="60" autocomplete="off" value="Project ${i}"></div>
+  <div class="field"><label for="nu">Measure in</label><select id="nu">${[['cm','Centimetres'],['m','Metres'],['mm','Millimetres'],['ft','Feet and inches']].map(([k,t])=>`<option value="${k}" ${k===last.unit?'selected':''}>${t}</option>`).join('')}</select></div>
+  <div class="field"><label for="nw">Wall thickness</label><select id="nw">${W.map(w=>`<option value="${w}" ${Math.abs(w-last.wall)<.001?'selected':''}>${+(w*100).toFixed(1)} cm (${+(w/.0254).toFixed(1)} in)</option>`).join('')}</select></div>
+  <p class="note">You can change all of these later.</p><button class="pri wide">Start drawing</button></form>`);
+  $('#np').select();
+}
+function makeProject(){
+  const last=mine()[0]||plan,p=G.newPlan($('#np').value.trim()||$('#np').defaultValue);p.unit=$('#nu').value;p.wall=+$('#nw').value;p.show={...last.show};
+  plans=plans.filter(x=>!x.temp);plans.push(p);dlg.close();openPlan(p);navigator.storage?.persist?.().catch(()=>{});
+}
+function moreDialog(id){
+  const p=plans.find(x=>x.id===id),n=`data-id="${esc(id)}"`;if(!p)return;
+  show(`<div class="head"><h2>${esc(p.name)}</h2><button class="link" data-d="close">Close</button></div>
+  <form class="field" id="ren" ${n}><label for="pn">Project name</label><div class="meas"><input id="pn" maxlength="60" autocomplete="off" value="${esc(p.name)}"><button>Rename</button></div></form>
+  <ul class="list"><li><button class="item" data-d="open" ${n}><span>Open</span></button></li><li><button class="item" data-d="send" ${n}><span>${sendName}</span></button></li><li><button class="item" data-d="copy" ${n}><span>Make a copy</span></button></li><li><button class="item del" data-d="del" ${n}><span>Delete</span></button></li></ul>`);
+}
+home.addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(b)({new:newDialog,code:codeDialog,file:()=>$('#file').click(),back:closeHome,open:()=>openPlan(plans.find(p=>p.id===b.dataset.id)),more:()=>moreDialog(b.dataset.id)})[b.dataset.h]()});
+home.addEventListener('input',e=>{if(e.target.id==='seek'){seek=e.target.value;cards()}});
+
+// ---- Send to another device: the plan waits up to 10 minutes behind a 6 digit code ----
+const API='https://plan-api.teamfourfolds.work',hand=matchMedia('(pointer:coarse)').matches,sendName=hand?'Send to computer':'Send to tablet or phone';
+let sent=0;
+async function ask(method,path,body,ms=20000){
+  const r=await fetch(API+path,{method,body,signal:AbortSignal.timeout(ms)}),d=await r.json().catch(()=>({}));
+  if(!r.ok)throw Object.assign(Error('Transfer '+r.status),{status:r.status});return d;
+}
+async function sendPlan(p){
+  const me=++sent,here=()=>me===sent&&dlg.open&&!!$('#sending'),head=`<div class="head" id="sending"><h2>${sendName}</h2><button class="link" data-d="close">Close</button></div>`,id=`data-id="${esc(p.id)}"`;
+  const fail=t=>show(`${head}<p class="warn">${t}</p><div class="row"><button class="pri" data-d="send" ${id}>Try again</button><button data-d="sendfile" ${id}>Save backup file</button></div>`);
+  show(`${head}<p role="status">Sending ${esc(p.name)}</p>`);
+  let a;try{a=await ask('POST','/send',JSON.stringify(p))}catch(e){console.warn(e);if(here())fail(e.status===413?'This project is too large to send. Save the backup file and copy it across instead.':e.status===429?'Too many projects were sent from here in the last ten minutes. Wait a little, then try again.':'The project could not be sent. Check the internet connection, then try again.');return}
+  if(!here())return;const end=performance.now()+a.life,other=hand?'the computer':'the other device';
+  show(`${head}<p>On ${other}, open <strong>plan.teamfourfolds.work</strong>, press <strong>Open with a code</strong> and type:</p><p class="code" aria-label="${[...a.code].join(' ')}">${a.code.slice(0,3)} ${a.code.slice(3)}</p><p class="note" id="wait" role="status"></p>`);
+  for(let n=0;here();n++){
+    const left=Math.ceil((end-performance.now())/60000);
+    if(n%3===0){
+      let st='';try{st=(await ask('POST','/state/'+a.code,a.key,8000)).state}catch{}
+      if(!here())return;
+      if(st==='opened'){show(`${head}<p><strong>${esc(p.name)} is open on ${other}.</strong></p><p class="note">It is a separate copy. Changes here do not change it. The copy used for sending has been erased.</p><button class="pri wide" data-d="close">Done</button>`);return}
+      if(st==='expired'||left<=0){fail('This code has stopped working. Nobody used it, and the project was erased from the sending service.');return}
+    }
+    const w=$('#wait'),t=`Works once, for ${left} more ${left===1?'minute':'minutes'}.`;if(w&&w.textContent!==t)w.textContent=t;
+    await new Promise(r=>setTimeout(r,1000));
+  }
+}
+function codeDialog(){
+  show(`<form id="getc"><div class="head"><h2>Open with a code</h2><button type="button" class="link" data-d="close">Cancel</button></div>
+  <p>On the device that has the project, press <strong>Export</strong>, then <strong>${hand?'Send to tablet or phone':'Send to computer'}</strong>. It shows six numbers.</p>
+  <div class="field"><label for="gc">Code</label><input id="gc" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="000 000"></div><p class="warn" id="gcw" role="alert" hidden></p><button class="pri wide">Open project</button></form>`);
+  $('#gc').focus();
+}
+async function getPlan(){
+  const code=$('#gc').value.replace(/\D/g,''),w=$('#gcw'),b=$('#getc .pri'),say=t=>{if(w.isConnected){w.textContent=t;w.hidden=!t;b.disabled=false;b.textContent='Open project'}};
+  if(code.length!==6){say('Type all six numbers.');return}
+  if(b.disabled)return;say('');b.disabled=true;b.textContent='Opening';let p;
+  try{p=G.clean(await ask('GET','/plan/'+code))}
+  catch(e){console.warn(e);say(e.status===404?'That code is not working. Check the numbers, or send the project again for a new code.':e.status===429?'Too many wrong codes. Wait ten minutes, then try again.':'The project could not be opened. Check the internet connection, then try again.');return}
+  if(!w.isConnected)return;                              // cancelled: the code still works
+  p.id=G.uid();p.name=freeName(p.name);plans=plans.filter(x=>!x.temp);plans.push(p);dlg.close();openPlan(p);
+  ask('DELETE','/plan/'+code).catch(e=>console.warn(e));exportDialog(`${esc(p.name)} is here`);
+}
+function exportDialog(got){
+  const left=plan.rooms.reduce((s,r)=>s+r.walls.filter(w=>!w.len).length,0);got=typeof got==='string'?got:'';
+  show(`<div class="head"><h2>${got||'Export'}</h2><button class="link" data-d="close">${got?'Start editing':'Close'}</button></div>
+  ${got?'<p>It is saved in your recent projects on this device. Save a file too, if you need one.</p>':`<button class="pri wide send" data-d="send" data-id="${esc(plan.id)}">${sendName}</button>`}
   ${left?`<p class="warn">${left} ${left===1?'wall is':'walls are'} not measured yet. Those lengths are marked with ~ in the files.</p>`:''}
-  <ul class="list">${[['pdf','PDF drawing','To scale, for printing'],['png','Plan picture','PNG, for sharing'],['shot3','3D picture','PNG of the 3D view'],['dxf','DXF drawing','AutoCAD and SketchUp'],['json','Backup file','Open it on another device']].map(([k,a,b])=>`<li><button class="item" data-d="${k}"><span>${a}</span><span>${b}</span></button></li>`).join('')}</ul>`);
+  <ul class="list">${[['dwg','DWG drawing','AutoCAD 2000 and newer'],['dxf','DXF drawing','SketchUp and other CAD'],['pdf','PDF drawing','To scale, for printing'],['png','Plan picture','PNG, for sharing'],['shot3','3D picture','PNG of the 3D view'],['json','Backup file','Opens in Plan Maker']].map(([k,a,b])=>`<li><button class="item" data-d="${k}"><span>${a}</span><span>${b}</span></button></li>`).join('')}</ul>`);
 }
-async function give(data,ext,type){
-  const name=(plan.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g,' ').trim()||'plan')+'.'+ext,file=new File([data],name,{type});
+async function give(data,ext,type,from=plan){
+  const name=(from.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g,' ').trim()||'plan')+'.'+ext,file=new File([data],name,{type});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]})){
     try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
   }
@@ -1010,23 +1114,27 @@ const DLG={
   check:()=>{dlg.close();ACTIONS.check()},
   usereading:b=>{const v=readings[+b.dataset.i].v;dlg.close();if(sel&&field)setValue(v);else toast('Select a wall first, then use the reading.')},
   open:b=>{dlg.close();openPlan(plans.find(p=>p.id===b.dataset.id))},
-  new:()=>{let i=plans.length+1;while(plans.some(p=>p.name==='Plan '+i))i++;const p=G.newPlan('Plan '+i);p.wall=plan.wall;p.show={...plan.show};plans.push(p);dlg.close();openPlan(p)},
-  del:b=>{const p=plans.find(x=>x.id===b.dataset.id);show(`<div class="head"><h2>Delete ${esc(p.name)}?</h2></div><p>This removes the plan and its ${p.rooms.length} ${p.rooms.length===1?'room':'rooms'} from this device. It cannot be undone.</p><div class="row"><button data-d="keep">Keep plan</button><button class="del" data-d="really" data-id="${esc(p.id)}">Delete plan</button></div>`)},
-  keep:plansDialog,
-  really:b=>{plans=plans.filter(p=>p.id!==b.dataset.id);if(!plans.length)plans=[G.newPlan('My plan')];if(!plans.includes(plan))openPlan(plans[0]);else save();plansDialog()},
-  import:()=>$('#file').click(),
+  send:b=>sendPlan(plans.find(p=>p.id===b.dataset.id)||plan),
+  sendfile:b=>{const p=plans.find(x=>x.id===b.dataset.id)||plan;dlg.close();give(JSON.stringify(p),'json','application/json',p)},
+  copy:b=>{const p=G.clean(JSON.parse(JSON.stringify(plans.find(x=>x.id===b.dataset.id))));p.id=G.uid();p.name=freeName(p.name+' copy');p.updated=Date.now();plans.push(p);save();dlg.close();homeView();toast(p.name+' made.')},
+  del:b=>{const p=plans.find(x=>x.id===b.dataset.id);show(`<div class="head"><h2>Delete ${esc(p.name)}?</h2></div><p>This removes the project and its ${p.rooms.length} ${p.rooms.length===1?'room':'rooms'} from this device. It cannot be undone.</p><div class="row"><button data-d="keep" data-id="${esc(p.id)}">Keep project</button><button class="del" data-d="really" data-id="${esc(p.id)}">Delete project</button></div>`)},
+  keep:b=>moreDialog(b.dataset.id),
+  really:b=>{plans=plans.filter(p=>p.id!==b.dataset.id);if(!plans.length)plans=[blank()];if(!plans.includes(plan))usePlan(mine()[0]||plans[0]);else save();dlg.close();homeView()},
   pdf:()=>{dlg.close();give(PM.out.pdf(plan,new Date(),PM.out.backdrop(plan)).bytes,'pdf','application/pdf')},
   png:async()=>{dlg.close();try{give(await PM.out.png(plan),'png','image/png')}catch(e){console.warn(e);toast('The picture could not be made. Try the PDF instead.')}},
   dxf:()=>{dlg.close();give(PM.out.dxf(plan),'dxf','application/dxf')},
+  dwg:async()=>{dlg.close();if(!PM.dwg)toast('Making the DWG drawing.');const p=plan;try{give(await PM.out.dwg(p),'dwg','application/acad',p)}catch(e){console.warn(e);toast('The DWG could not be made. Connect to the internet once and try again, or use DXF.')}},
   json:()=>{dlg.close();give(JSON.stringify(plan),'json','application/json')},
   search:()=>{dlg.close();finder.connect(false)},all:()=>{dlg.close();finder.connect(true)},off:()=>{dlg.close();finder.disconnect()},
 };
 dlg.addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b)DLG[b.dataset.d](b)});
 dlg.addEventListener('close',()=>{if(!dlg.open)calc=null});
-dlg.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='cform'){const f=PM.calc.find(calc.id).fields[calc.f],t=$('#cv').value;calcSet(f.type==='deg'?parseFloat(t.replace(',','.')):G.parse(t,plan.unit));return}const v=$('#pn').value.trim();if(v){plan.name=v;plan.updated=Date.now();save();render();dlg.close()}});
+dlg.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='cform'){const f=PM.calc.find(calc.id).fields[calc.f],t=$('#cv').value;calcSet(f.type==='deg'?parseFloat(t.replace(',','.')):G.parse(t,plan.unit));return}
+  if(e.target.id==='newp'){makeProject();return}if(e.target.id==='getc'){getPlan();return}
+  const p=plans.find(x=>x.id===e.target.dataset.id),v=$('#pn').value.trim();if(p&&v){p.name=v;save();render();dlg.close();if(atHome())homeView()}});
 $('#file').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
-  try{const p=G.clean(JSON.parse(await f.text()));p.id=G.uid();plans.push(p);dlg.close();openPlan(p);toast(p.name+' opened.')}
+  try{const p=G.clean(JSON.parse(await f.text()));p.id=G.uid();p.name=freeName(p.name);plans=plans.filter(x=>!x.temp);plans.push(p);dlg.close();openPlan(p);toast(p.name+' opened.')}
   catch(err){dlg.close();toast('That file could not be opened. Choose a Plan Maker backup file, ending in .json.')}
 });
 
@@ -1045,7 +1153,7 @@ function linkDialog(){
   else if(!finder.supported)show(`<div class="head"><h2>Bluetooth is not available here</h2><button class="link" data-d="close">Close</button></div><p>Open Plan Maker in Google Chrome on an Android phone, Android tablet, Mac or Windows computer. Safari, iPhone and iPad browsers cannot connect to the laser.</p><p>You can still draw here and type the lengths.</p>`);
   else show(`<div class="head"><h2>Connect the laser</h2><button class="link" data-d="close">Close</button></div><p>Turn on the range finder and its Bluetooth, and close the FNIRSI app.</p><div class="row"><button class="pri" data-d="search">Find range finder</button><button data-d="all">Show all devices</button></div>`);
 }
-$('#link').onclick=linkDialog;small.addEventListener('change',render);tiny.addEventListener('change',render);$('#plans').onclick=plansDialog;$('#export').onclick=exportDialog;
+$('#link').onclick=linkDialog;small.addEventListener('change',render);tiny.addEventListener('change',render);$('#plans').onclick=openHome;$('#export').onclick=()=>exportDialog();
 $('#undo').onclick=()=>step(undo,redo);$('#redo').onclick=()=>step(redo,undo);
 $('#zin').onclick=()=>zoom(1.3);$('#zout').onclick=()=>zoom(1/1.3);$('#fit').onclick=fit;
 $('#link').setAttribute('aria-label','Connect laser');
@@ -1055,6 +1163,7 @@ $('#go3').onclick=ACTIONS.mode3;$('#wide3').onclick=()=>setMode(mode==='3d'?'bot
 {let m='2d';try{m=localStorage.getItem(KEY+'-view')||'2d'}catch{}if(m!=='2d')setMode(small.matches?'2d':m)}
 new ResizeObserver(()=>{if(!sized){sized=true;fit()}else{keepVisible();redraw()}}).observe($('#stage'));
 new ResizeObserver(draw3).observe($('#space'));
+if(plan.temp||seen.get()!==plan.id)openHome();              // a tab the tablet reloads by itself goes straight back to the drawing
 if(location.protocol.startsWith('http')){
   const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l);
   navigator.serviceWorker?.register('sw.js').catch(e=>console.warn(e));

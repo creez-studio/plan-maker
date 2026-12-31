@@ -184,7 +184,7 @@ function strokes(c,list,u){
 function paint(c,plan,view,k,opts={}){
   c.fillStyle=PAPER;c.fillRect(view[0],view[1],view[2]-view[0],view[3]-view[1]);
   ground(c,plan,view,k,opts);
-  const list=scene(plan,1/k,opts),under=i=>i.layer==='FURNITURE'||i.layer==='STAIRS';
+  const list=scene(plan,1/k,opts).filter(i=>!opts.plain||i.layer!=='ROOMS'),under=i=>i.layer==='FURNITURE'||i.layer==='STAIRS';
   strokes(c,list.filter(under),1/k);solids(c,plan);strokes(c,list.filter(i=>!under(i)),1/k);
 }
 PM.draw={land:height,scene,extent,paint,ground,gridNames,gridFrame,DASH};
