@@ -77,43 +77,15 @@ const baseUnits=(W,D,holes=[],n=Math.max(1,Math.round(W/.6)))=>{   // cupboards 
 const hob=(x,y,z,s=.52)=>{S(x-s/2,y-s/2,s,s,z,z+.01,.02,.003,{tone:.5});for(const a of[-s*.24,s*.24])for(const b of[-s*.23,s*.23])Lo([[x+a,y+b,s*.3,s*.3,z+.01,9],[x+a,y+b,s*.3,s*.3,z+.026,9],[x+a,y+b,s*.2,s*.2,z+.026,9],[x+a,y+b,s*.2,s*.2,z+.012,9]],{tone:.75})};
 const wheel=(x,y,r,t,o)=>{T([x-t/2,y,r],[x+t/2,y,r],r,r,{tone:.4,...o});for(const k of[-1,1])T([x+k*t/2,y,r],[x+k*(t/2+.006),y,r],r*.6,r*.6,{tone:.85})};
 
-// People: flat figures in 3D (drawn in people.js), and a matching figure seen from above in plan.
-// Plan figures face +y, the front. Sizes are metres.
-const pill=(a,b,r,r2=r)=>{const d=Math.atan2(b[1]-a[1],b[0]-a[0]),p=[];for(let i=0;i<=8;i++){const t=d+Math.PI/2+i/8*Math.PI;p.push([a[0]+r*Math.cos(t),a[1]+r*Math.sin(t)])}for(let i=0;i<=8;i++){const t=d-Math.PI/2+i/8*Math.PI;p.push([b[0]+r2*Math.cos(t),b[1]+r2*Math.sin(t)])}return p};
-const blob=(x,y,a,b,n=2.6)=>Array.from({length:28},(_,i)=>{const t=i/14*Math.PI,c=Math.cos(t),s=Math.sin(t);return[x+a*Math.sign(c)*Math.abs(c)**(2/n),y+b*Math.sign(s)*Math.abs(s)**(2/n)]});
-function planFigure(o){
-  const k=o.k||1,f=[],w=(o.wide||.225),add=(...p)=>f.push(...p);
-  if(o.sit){for(const x of[-.09,.09])add(pill([x,.36],[x*1.05,.5],.045,.05),pill([x,.02],[x,.38],.078,.066))}
-  else if(o.step)add(pill([-.085,-.1],[-.085,-.3],.06,.045),pill([.085,.08],[.085,.3],.06,.05));
-  else if(o.lie)add(pill([-.09,.1],[-.09,.85],.08,.055),pill([.09,.1],[.09,.85],.08,.055));
-  else for(const x of[-.09,.09])add(pill([x,.05],[x*1.25,.17],.048,.046));
-  if(o.dress)add(blob(0,o.sit?.12:.02,.235,o.sit?.27:.2,2));
-  if(o.pack)add(blob(0,-.2,.15,.1,4));
-  const arm=(s,h,e)=>{const a=[s*(w-.035),.0],m=e||[s*(w+.03),(h[1])*.45+.0];add(pill(m,h,.036,.03));add(blob(h[0],h[1]+.02,.03,.036,2));add(pill(a,m,.05,.04))};
-  const A=o.arms||[[-w-.03,.12],[w+.03,.12]];A.forEach((h,i)=>h&&arm(i?1:-1,h,o.elbows?.[i]));
-  add(blob(0,0,w,.115,2.7));if(o.strap)f.push({line:[[-.13,-.1],[.13,.1]]});
-  if(o.bag)add(blob(w+.09,.12,.045,.13,5));if(o.box)add([[-.2,.26],[.2,.26],[.2,.54],[-.2,.54]]);if(o.book)add([[-.13,.27],[.13,.27],[.13,.42],[-.13,.42]]);if(o.phone)add([[-.045,.28],[.02,.28],[.02,.38],[-.045,.38]]);
-  if(o.stick)f.push({line:[[w+.05,.2],[w+.09,.34]]});
-  if(o.hair==='long')add(blob(0,-.075,.085,.09,2.2));if(o.hair==='bun')add(blob(0,-.125,.045,.045,2));add(blob(0,.025,.085,.105,2));if(o.cap)add(blob(0,.13,.07,.045,2.4),blob(0,.03,.09,.1,2));
-  if(o.dog){f.push({line:[[w+.03,.14],[.52,.62]]});const x=.55,y=.72;add(pill([x,y+.18],[x,y+.24],.05,.03),pill([x,y-.14],[x,y+.1],.065,.075),pill([x-.01,y-.2],[x-.02,y-.3],.014,.01))}
-  return k===1?f:f.map(p=>p.line?{line:p.line.map(([a,b])=>[a*k,b*k])}:p.map(([a,b])=>[a*k,b*k]));
-}
-const U=[[-.13,.3],[.13,.3]];                           // hands together in front
-const FOLK={                                            // key: [name, plan figure, height, second plan figure]
-  Person:['Man walking',{step:1,arms:[[-.25,.24],[.25,-.16]]},1.78],Woman:['Woman walking, bag',{step:1,dress:1,hair:'long',bag:1,strap:1},1.7],Stand:['Man standing',{},1.8],Lady:['Woman, long dress',{dress:1,hair:'bun'},1.72],Coat:['Man in coat and cap',{wide:.25,cap:1,arms:[[-.2,.06],[.2,.06]]},1.8],
-  Phone:['Man on the phone',{arms:[[-.27,.12],[.12,.1]],elbows:[0,[.28,.16]],phone:0},1.8],Wave:['Waving',{arms:[[-.27,.12],[.4,.22]]},1.95],Point:['Pointing',{arms:[[-.27,.1],[.24,.55]]},1.78],Shop:['Woman shopping',{dress:1,bag:1,hair:'long'},1.7],Pack:['Traveller, backpack',{step:1,pack:1,strap:1,arms:[[-.14,.12],[.14,.12]]},1.78],
-  Dog:['Man with dog',{dog:1,arms:[[-.27,.1],[.25,.16]]},1.8],DogW:['Woman with dog',{dog:1,dress:1,hair:'bun',arms:[[-.27,.1],[.25,.16]]},1.72],Stick:['Older person, stick',{stick:1,arms:[[-.24,.12],[.27,.22]]},1.62],Parent:['Parent and child',{arms:[[-.27,.1],[.33,.1]],hair:'long',dress:1},1.72,{k:.66,x:.5}],Pair:['Two people talking',{arms:[[-.24,.12],[.2,.3]],x:-.33},1.8,{x:.33,dress:1,hair:'long'}],
-  Carry:['Carrying a box',{step:1,box:1,arms:[[-.19,.36],[.19,.36]]},1.78],Cook:['Working at a counter',{arms:[[-.13,.36],[.13,.42]]},1.72],Read:['Standing with a book',{book:1,arms:U},1.76],Violin:['Violin player',{dress:1,hair:'bun',arms:[[.05,.3],[.3,.3]],elbows:[[-.3,.16],0]},1.72],Jog:['Running',{step:1,arms:[[-.22,.24],[.24,-.2]]},1.74],
-  Child:['Child running',{k:.7,step:1,arms:[[-.36,.1],[.36,.1]]},1.2],Kid:['Child standing',{k:.68},1.18],
-  SketchMan:['Sketch, tall man',{wide:.28},1.9],SketchWoman:['Sketch, woman',{hair:'bun'},1.76],SketchKid:['Sketch, child',{k:.68},1.15],SketchDress:['Sketch, dress',{dress:1},1.72],
-  Sit:['Sitting',{sit:1,arms:[[-.13,.3],[.13,.3]]},1.32],SitW:['Woman sitting',{sit:1,dress:1,hair:'bun',arms:U},1.3],SitPhone:['Sitting with phone',{sit:1,phone:1,arms:[[-.1,.27],[.02,.3]]},1.3],SitRead:['Sitting, reading',{sit:1,book:1,arms:U},1.3],SitType:['Sitting, working',{sit:1,arms:[[-.13,.4],[.13,.4]]},1.32],SitTalk:['Sitting, talking',{sit:1,arms:[[-.15,.28],[.28,.36]]},1.32],SitKid:['Child sitting',{sit:1,k:.78},1.08],Recline:['Relaxing',{lie:1,arms:[[-.2,.24],[.2,.24]]},1.1],Pianist:['Playing piano',{sit:1,dress:1,hair:'long',arms:[[-.2,.42],[.2,.42]]},1.3],
+// People: inked figures in 3D (people.js, seated.js) and merged outlines from above (tops.js). They face +y, the front.
+const FOLK={                                            // key: [name, height]
+  Person:['Man walking',1.78],Woman:['Woman walking, bag',1.7],Stand:['Man standing',1.8],Lady:['Woman, long dress',1.72],Coat:['Man in coat and cap',1.8],Phone:['Man on the phone',1.8],Wave:['Waving',1.95],Point:['Pointing',1.78],Shop:['Woman shopping',1.7],Pack:['Traveller, backpack',1.78],Dog:['Man with dog',1.8],DogW:['Woman with dog',1.72],Stick:['Older person, stick',1.62],Parent:['Parent and child',1.72],Pair:['Two people talking',1.8],Carry:['Carrying a box',1.78],Cook:['Working at a counter',1.72],Read:['Standing with a book',1.76],Violin:['Violin player',1.72],Jog:['Running',1.74],Child:['Child running',1.2],Kid:['Child standing',1.18],SketchMan:['Sketch, tall man',1.9],SketchWoman:['Sketch, woman',1.76],SketchKid:['Sketch, child',1.15],SketchDress:['Sketch, dress',1.72],Sit:['Sitting',1.32],SitW:['Woman sitting',1.3],SitPhone:['Sitting with phone',1.3],SitRead:['Sitting, reading',1.3],SitType:['Sitting, working',1.32],SitTalk:['Sitting, talking',1.32],SitKid:['Child sitting',1.08],Recline:['Relaxing',1.1],Pianist:['Playing piano',1.3],
 };
 const SEATED=['Sit','SitW','SitPhone','SitRead','SitTalk'],WORKING=['SitType','SitRead','SitTalk'],STANDING=['Stand','Lady','Read','Phone','Coat','Shop'];
 // Puts a figure at x,y, turned so that it faces deg (0 is the front), with its seat z above a normal chair.
 function person(key,x,y,deg,z=0,near=.42){
-  const f=FOLK[key];if(!f)return;const list=[];
-  for(const o of[f[1],f[3]&&(key==='Pair'?{arms:[[-.2,.3],[.24,.12]],...f[3]}:{...f[3]})])if(o)for(const p of planFigure(o)){const m=([a,b])=>[a+(o.x||0),b];list.push(p.line?{line:p.line.map(m)}:p.map(m))}
-  at(x,y,deg,()=>{for(const p of list)p.line?put({line:p.line,plan:true}):put({flat:true,plan:true,poly:p});put({bill:key,person:true,near,x:0,y:0,z,w:1.48,h:1.975,real:f[2],tops:list.filter(p=>!p.line)})});
+  const f=FOLK[key],t=PM.people?.TOP?.[key]||{o:[],l:[],t:[]};if(!f)return;const m=r=>Array.from({length:r.length/2},(_,i)=>[r[2*i]/1000,r[2*i+1]/1000]);
+  at(x,y,deg,()=>{for(const r of t.o)put({flat:true,plan:true,poly:m(r),w:1.1});for(const r of t.l)put({line:m(r),plan:true,w:.5});put({bill:key,person:true,seated:!!PM.seated?.has(key),near,x:0,y:0,z,w:1.48,h:1.975,real:f[1],tops:t.t.map(m)})});
 }
 // Who uses each piece, and where: [people to choose from, x, y, facing, seat height above a chair]
 const n1=(W,s)=>Math.max(1,Math.round(W/s)),mid1=(W,s)=>{const n=n1(W,s);return-W/2+W*(Math.floor(n/2)+.5)/n};
@@ -315,9 +287,9 @@ function section([cx,cy,w,l,,r]){
 }
 // Plan symbol: closed outlines (filled white, so later parts cover earlier ones) and loose lines.
 function symbol(i){
-  const res=[],add=(pts,fill,f)=>res.push({pts:f?pts.map(f):pts,fill}),close=p=>[...p,p[0]];
+  const res=[];let w;const add=(pts,fill,f)=>res.push({pts:f?pts.map(f):pts,fill,w}),close=p=>[...p,p[0]];
   for(const s of solids(i)){
-    const f=s.xf;
+    const f=s.xf;w=s.line||s.flat?s.w:undefined;
     if(s.line)add(s.line,false,f);
     else if(s.star){for(let k=0;k<11;k++){const a=k/11*2*Math.PI,r=s.leaf,p=(q,b)=>[r*q*Math.cos(a+b),r*q*Math.sin(a+b)];add([[0,0],p(.4,.13),p(.8,.1),p(1,.02),p(.8,-.06),p(.4,-.1),[0,0]],true,f);add([[0,0],p(1,.02)],false,f)}}
     else if(s.leaf){const r=s.leaf,n=60,p=k=>{const a=k/n*2*Math.PI,q=r*(.93+.07*Math.sin(k*2.6)+.04*Math.sin(k*1.1));return[q*Math.cos(a),q*Math.sin(a)]};add(close(Array.from({length:n},(_,k)=>p(k))),true,f);for(let k=0;k<9;k++){const a=k/9*2*Math.PI+.2;add([[0,0],[r*.72*Math.cos(a),r*.72*Math.sin(a)]],false,f)}}

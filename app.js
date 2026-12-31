@@ -65,8 +65,8 @@ const TOOLS={
   Select:{d:'M6 4l12 8-5.5 1.2L10 19z'},
   Wall:{b:'M3 18H12V6H21',two:1,tip:'Tap both ends of the wall',chips:()=>[.1,.15,.23].map(fmt)},
   Room:{d:'M4 6H20V18H4z',chips:()=>['Rectangle','Corners','Freehand',PM.layout.TYPES[pickd.Room][0]]},
-  Door:{d:'M6 18V6A12 12 0 0 1 18 18',b:'M2 18H6M18 18H22',tip:'Tap a wall',types:['single','double','sliding']},
-  Window:{d:'M6 9H18V15H6zM6 12H18',b:'M2 12H6M18 12H22',tip:'Tap a wall',types:['single','casement2','slidewin']},
+  Door:{d:'M6 18V6A12 12 0 0 1 18 18',b:'M2 18H6M18 18H22'},
+  Window:{d:'M6 9H18V15H6zM6 12H18',b:'M2 12H6M18 12H22'},
   Line:{d:'M4 19L20 5',two:1,tip:'Tap both ends',chips:()=>['Thin','Thick','Dashed']},
   'Centre line':{d:'M2 12H9M11.5 12H12.5M15 12H22M12 4V8M12 16V20',tip:()=>chip['Centre line']?'Tap both ends':'Tap a wall',chips:()=>['Middle of wall','Free']},
   Dimension:{d:'M4 12H20M4 7V17M20 7V17M2.5 13.5L5.5 10.5M18.5 13.5L21.5 10.5',two:1,tip:'Tap two points to measure between'},
@@ -81,15 +81,15 @@ const TOOLS={
   Explode:{d:'M4 12H9M15 12H20M9 9V15M15 9V15M12 4V6M12 18V20M7 5L8.5 6.5M17 5L15.5 6.5',tip:'Tap a joint or a shared wall to detach it'},
   Trim:{d:'M4 12H10M14 12H20M12 4V20',tip:'Tap the piece of line to remove'},
 };
-const TYPES={Door:PM.lib.DOORS,Window:PM.lib.WINDOWS};
+const SHELF={Furniture:'furniture',People:'people',Door:'door',Window:'window'},shelfOf=()=>lib&&!lib.done&&({people:'People',door:'Door',window:'Window'}[lib.kind]||'Furniture');   // tools that open the library
 const isTwo=()=>TOOLS[tool].two||(tool==='Centre line'&&chip[tool]===1),ch=(t=tool)=>chip[t]||0;
 const RAIL=['Select','Wall','Door','Window','Furniture'],EXTRA=['Room','Line','Centre line','Dimension','Grid','Section','Text'];
 const GROUPS=[['Build',['Wall','Room','Door','Window','Column','Stairs','Furniture','People']],['Lines',['Line','Centre line','Offset','Trim','Explode']],['Annotate',['Dimension','Grid','Section','Text']]];
 const icon=t=>`<svg viewBox="0 0 24 24" aria-hidden="true">${t.d?`<path d="${t.d}"/>`:''}${t.b?`<path class="b" d="${t.b}"/>`:''}</svg>`;
-const toolBtn=(n,extra)=>`<button class="tool ${extra?'extra':''}" data-a="tool" data-t="${n}" aria-pressed="${lib&&!lib.done?n===(lib.kind==='people'?'People':'Furniture'):tool===n}">${icon(TOOLS[n])}${n}</button>`;
+const toolBtn=(n,extra)=>`<button class="tool ${extra?'extra':''}" data-a="tool" data-t="${n}" aria-pressed="${shelfOf()?n===shelfOf():tool===n}">${icon(TOOLS[n])}${n}</button>`;
 function rail(){
   const order=['Select','Wall','Room','Door','Window','Furniture',...EXTRA.slice(1)],shown=tiny.matches?RAIL:order;
-  $('#rail').innerHTML=order.map(n=>toolBtn(n,!RAIL.includes(n))).join('')+`<button class="tool" data-a="more" aria-pressed="${!shown.includes(tool)||lib?.kind==='people'&&!lib.done}">${icon({b:'M3.5 12H6.5M10.5 12H13.5M17.5 12H20.5'})}More</button>`;
+  $('#rail').innerHTML=order.map(n=>toolBtn(n,!RAIL.includes(n))).join('')+`<button class="tool" data-a="more" aria-pressed="${!shown.includes(tool)||shelfOf()==='People'}">${icon({b:'M3.5 12H6.5M10.5 12H13.5M17.5 12H20.5'})}More</button>`;
 }
 function add(i,keep){
   const o={id:G.uid(),...i};edit(()=>{plan.items.push(o);if(keep!==false)select({kind:'item',item:o.id},true)});return o;
@@ -161,10 +161,7 @@ const twice=h=>{const now=Date.now(),id=h?.kind==='item'?h.item:null,yes=id&&tap
 const placedOne=()=>{mark=null;tool='Select';render()};       // one tap places one thing, so a stray tap never adds another
 function placeAt(p){
   mark=null;
-  if(tool==='Door'||tool==='Window'){
-    const w=wallAt(p);if(!w){toast('Tap on a wall to place it.');return}
-    putOpening(w.h,w.w,tool.toLowerCase(),w.s);placedOne();
-  }else if(tool==='Centre line'){
+  if(tool==='Centre line'){
     const w=wallAt(p);if(!w){toast('Tap on a wall to run a centre line through it.');return}
     centreLine(w.h,w.w);
   }else if(tool==='Grid'){
@@ -332,7 +329,7 @@ const ACTIONS={
   rotate:()=>edit(()=>{const i=item();own(i);i.rot=((i.rot||0)+90)%360}),turn:()=>edit(()=>{const i=item();own(i);i.rot=((i.rot||0)+15)%360}),
   flip:()=>edit(()=>{item().flip=!item().flip}),
   pickdiag:()=>{tool='Select';pick=[];field=null;render()},
-  tool:e=>{const t=e.dataset.t;if(dlg.open)dlg.close();if(e.dataset.c)chip[t]=+e.dataset.c;if(t==='Furniture'||t==='People'){const k=t==='People'?'people':'furniture';if(lib&&!lib.done&&(lib.kind==='people')===(k==='people'))closeLib();else openLib(k);return}setTool(t)},
+  tool:e=>{const t=e.dataset.t;if(dlg.open)dlg.close();if(e.dataset.c)chip[t]=+e.dataset.c;if(SHELF[t]){if(shelfOf()===t)closeLib();else openLib(SHELF[t]);return}setTool(t)},
   libclose:()=>closeLib(),details:()=>{closeLib()},copy:()=>copyItem(),front:()=>seeFront(),
   ready:()=>openLib('room'),furnish:()=>{const r=room();openLib('room',k=>edit(()=>{for(const i of plan.items)if(i.lay===r.id)i.lay=r.id;r.layout={type:k,v:0};if(/^Room \d+$/.test(r.name))r.name=PM.layout.TYPES[k][0]}),r.layout?.type)},
   nextlay:()=>{                                          // the next one that really looks different
@@ -340,7 +337,6 @@ const ACTIONS={
     for(let k=1;k<12;k++){v=(v0+k)%12;if(look(v)!==was)break}look(v);laid.set(r.id,layKey(r));commit();
   },nolay:()=>edit(()=>{const r=room();plan.items=plan.items.filter(i=>i.lay!==r.id);delete r.layout}),
   units:()=>{const u=['cm','m','mm','ft'];edit(()=>{plan.unit=u[(u.indexOf(plan.unit)+1)%4]});toast({cm:'Centimetres',m:'Metres',mm:'Millimetres',ft:'Feet and inches'}[plan.unit]);if(lib)libLook()},
-  type3:e=>{pickd[tool]=e.dataset.k;render()},types:()=>openLib(tool.toLowerCase()),
   swap:()=>{const o=opening(),i=item();openLib(o?o.type:'furniture',k=>edit(()=>{
     if(o){const T=o.type==='door'?PM.lib.DOORS:PM.lib.WINDOWS,was=T[o.style],d=T[k];o.style=k;if(Math.abs(o.width-was.w)<.001){const c=o.pos+o.width/2;o.width=d.w;o.pos=c-d.w/2;G.forgetParts(plan,host(),o.wall||0)}if(Math.abs(o.height-(was.h||2.1))<.001)o.height=d.h||2.1;if(Math.abs(o.sill-(was.sill||0))<.001)o.sill=d.sill||0;G.fitOpening(host(),o)}
     else{own(i);i.piece=k;delete i.tall;const had=i.who;delete i.who;[i.w,i.l]=G.PIECES[k];againstWall(i,.3);if(had)greet(i)}}),(o||i).style||i?.piece)},
@@ -521,7 +517,7 @@ function options(){
   if(space1)return`<div><strong>Drag over the space for it</strong>${cancel}</div>`;
   if(pick)return`<div><strong>${pick.length?'Now tap the opposite corner':'Tap one corner of the diagonal'}</strong>${cancel}</div>`;
   if(tool==='Select')return'';
-  const t=TOOLS[tool],chips=t.types?[...new Set([...t.types,pickd[tool]])].map(k=>`<button data-a="type3" data-k="${k}" aria-pressed="${pickd[tool]===k}">${TYPES[tool][k].name.replace(/ door$|^Window, /,'').replace(/^./,x=>x.toUpperCase())}</button>`).join('')+'<button data-a="types">All types</button>':t.chips?t.chips().map((n,i)=>`<button data-a="chip" data-i="${i}" aria-pressed="${ch()===i}">${n}</button>`).join('')+(tool==='Room'?'<button data-a="ready">Ready rooms</button>':''):'';
+  const t=TOOLS[tool],chips=t.chips?t.chips().map((n,i)=>`<button data-a="chip" data-i="${i}" aria-pressed="${ch()===i}">${n}</button>`).join('')+(tool==='Room'?'<button data-a="ready">Ready rooms</button>':''):'';
   let tip=typeof t.tip==='function'?t.tip():t.tip,extra='';
   if(tool==='Room'){
     if(ch()===3)tip='Drag the room to size';else if(ch()===2)tip='Draw around the room in one stroke';else if(!ch())tip='Drag the rough shape';
@@ -569,11 +565,11 @@ function picture3(){
 function wire3(c){                                     // one finger turns, two fingers move and zoom, a tap selects
   const pts=new Map();let g=null;space3=null;const at=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
   const slide=(dx,dy)=>{space.pan[0]-=dx/space.k;space.pan[1]+=dy/space.k};
-  c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId);pts.set(e.pointerId,at(e));if(space3?.move){space3=null;commit()}g={q:at(e),far:pts.size>1,pan:e.button>0||e.shiftKey};const i=item();if(pts.size===1&&space&&sel?.kind==='item'&&G.isBox(i)&&(space.pick(...g.q)?.item===i.id||G.inside(space.floor(...g.q),G.boxPts(i))))g.on={a:space.floor(...g.q),p:[...i.p]}});
+  c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId);pts.set(e.pointerId,at(e));if(space3?.move){space3=null;commit()}g={q:at(e),far:pts.size>1,pan:e.button>0||e.shiftKey};const i=item();if(pts.size===1&&space&&opening()&&space.pick(...g.q)?.id===sel.id)g.on={a:space.floor(...g.q),door:true};else if(pts.size===1&&space&&sel?.kind==='item'&&G.isBox(i)&&(space.pick(...g.q)?.item===i.id||G.inside(space.floor(...g.q),G.boxPts(i))))g.on={a:space.floor(...g.q),p:[...i.p]}});
   c.addEventListener('pointermove',e=>{
     if(!pts.has(e.pointerId)||!space||!g)return;const old=pts.get(e.pointerId),q=at(e);
     if(pts.size===2){const o=[...pts].find(([i])=>i!==e.pointerId)[1],d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);space.zoom=Math.max(.3,Math.min(12,space.zoom*d(q,o)/(d(old,o)||1)));slide((q[0]-old[0])/2,(q[1]-old[1])/2)}
-    else if(g.far||Math.hypot(q[0]-g.q[0],q[1]-g.q[1])>5){g.far=true;if(g.on&&item()){const i=item(),f=space.floor(...q);if(!g.move){begin();own(i);g.move=true;space3=g}i.p=[g.on.p[0]+f[0]-g.on.a[0],g.on.p[1]+f[1]-g.on.a[1]];if(i.type==='furniture')againstWall(i,.18);pts.set(e.pointerId,q);redraw();return}if(g.pan)slide(q[0]-old[0],q[1]-old[1]);else{space.yaw-=(q[0]-old[0])*.008;space.pitch=Math.max(.12,Math.min(1.57,space.pitch+(q[1]-old[1])*.007))}}
+    else if(g.far||Math.hypot(q[0]-g.q[0],q[1]-g.q[1])>5){g.far=true;if(g.on?.door&&opening()){const f=space.floor(...q);if(!g.move){begin();g.move=true;space3=g;g.mid=midOf()}slideTo(g,[f[0]-g.on.a[0],f[1]-g.on.a[1]]);pts.set(e.pointerId,q);redraw();return}if(g.on&&item()){const i=item(),f=space.floor(...q);if(!g.move){begin();own(i);g.move=true;space3=g}i.p=[g.on.p[0]+f[0]-g.on.a[0],g.on.p[1]+f[1]-g.on.a[1]];if(i.type==='furniture')againstWall(i,.18);pts.set(e.pointerId,q);redraw();return}if(g.pan)slide(q[0]-old[0],q[1]-old[1]);else{space.yaw-=(q[0]-old[0])*.008;space.pitch=Math.max(.12,Math.min(1.57,space.pitch+(q[1]-old[1])*.007))}}
     pts.set(e.pointerId,q);draw3();
   });
   const end=e=>{if(!pts.delete(e.pointerId))return;if(space3?.move){space3=null;g=null;commit();return}if(!pts.size&&g&&!g.far&&e.type==='pointerup'&&space){let r=space.pick(...g.q);if(tool!=='Select')setTool('Select');near3=true;if(r?.room&&!plan.rooms.some(x=>x.id===r.room)||r?.item&&!plan.items.some(x=>x.id===r.item))r=null;if(twice(r))visitor(r.item);else select(r?{...r}:null)}if(!pts.size)g=null};
@@ -615,7 +611,7 @@ function libView(){
 }
 function libLook(){
   const d=lib&&libSet().find(x=>x.key===lib.key);if(!d)return;
-  const size=isDoor(lib.kind)?`${fmt(d.w)} wide, ${fmt(d.h||2.1)} high`:lib.kind==='room'?'Any size you draw':lib.kind==='people'?'Life size':`${fmt(d.w)} × ${fmt(d.l)}`;
+  const size=isDoor(lib.kind)?`${fmt(d.w)} × ${fmt(d.h||2.1)}${lib.done?'':'. Drag it onto a wall.'}`:lib.kind==='room'?'Any size you draw':lib.kind==='people'?'Life size':`${fmt(d.w)} × ${fmt(d.l)}`;
   $('#look .facts').innerHTML=`<div><strong>${d.name}</strong><span>${size}</span></div>${lib.kind==='furniture'&&!lib.done?'<button class="out" data-l="space">Fit a space</button>':''}<button class="pri" data-l="use">${lib.done?'Use this':lib.kind==='room'?'Draw it':'Add'}</button>`;
   $('#spin').setAttribute('aria-label',d.name+' in 3D');spin();
 }
@@ -844,6 +840,15 @@ function dragCorner(r,v,p){                             // moves one corner; onl
   for(const i of[a,v]){const w=r.walls[i],e=G.edge(r,i);if(w.len)ges.lost=true;w.len=null;delete w.sum;delete w.parts;w.axis=Math.abs(e.u[1])<1e-6?'h':Math.abs(e.u[0])<1e-6?'v':null;for(const o of r.openings)if(o.wall===i)G.fitOpening(r,o)}
   r.angles=r.angles.filter(g=>g.v!==v&&g.v!==a&&g.v!==b);for(const d of r.diags)if(d.a===v||d.b===v)d.len=null;
 }
+// Slides a door or window along its wall, or lifts it over to another wall.
+const midOf=()=>{const o=opening();if(!o)return null;const e=G.hostEdge(host(),o),s=o.pos+o.width/2;return{p:[e.a[0]+e.u[0]*s,e.a[1]+e.u[1]*s],w:o.width}};
+function slideTo(g,d){
+  const o=opening(),p=[g.mid.p[0]+d[0],g.mid.p[1]+d[1]];let h=host(),e=G.hostEdge(h,o);
+  if(G.segDist(p,e.a,e.b)>.4){const w=wallAt(p,.4);if(w&&(w.h!==h||w.w!==(o.wall||0))){
+    G.forgetParts(plan,h,o.wall||0);h.openings=h.openings.filter(x=>x!==o);h=w.h;if(h.pts)o.wall=w.w;else delete o.wall;h.openings.push(o);o.width=g.mid.w;sel={kind:'opening',[h.pts?'room':'item']:h.id,id:o.id};e=G.hostEdge(h,o);
+  }}
+  o.pos=(p[0]-e.a[0])*e.u[0]+(p[1]-e.a[1])*e.u[1]-o.width/2;G.fitOpening(h,o);G.forgetParts(plan,h,o.wall||0);
+}
 function dropped(g){
   if(g.g==='room')for(const x of G.group(plan,sel.room))joined(G.joinRoom(plan,x),x);
   if(g.g.startsWith('corner:')){fix(room());if(g.lost)toast('Two walls changed, so they need measuring again.')}
@@ -875,7 +880,7 @@ view.addEventListener('pointermove',e=>{
   if(ges.type==='free'){(draft||(draft={free:[W(...ges.q)]})).free.push(W(...q));ges.far=true;redraw();return}
   if(!ges.far&&Math.hypot(q[0]-ges.q[0],q[1]-ges.q[1])<7)return;
   ges.far=true;
-  if(ges.type==='maybe'){begin();ges.type='move';if(ges.g==='item'||ges.g==='spin'||ges.g.startsWith('size:'))own(item());if(ges.g==='room')ges.take=taken(room());ges.pts=room()?.pts.map(p=>[...p]);ges.pos=opening()?.pos;ges.at=item()?.p&&[...item().p];ges.a=W(...ges.q)}
+  if(ges.type==='maybe'){begin();ges.type='move';if(ges.g==='item'||ges.g==='spin'||ges.g.startsWith('size:'))own(item());if(ges.g==='room')ges.take=taken(room());ges.pts=room()?.pts.map(p=>[...p]);ges.mid=midOf();ges.at=item()?.p&&[...item().p];ges.a=W(...ges.q)}
   if(ges.type==='pan'){cam.x-=(q[0]-ges.last[0])/cam.k;cam.y-=(q[1]-ges.last[1])/cam.k}
   if(ges.type==='area'){const a=W(...ges.q),b=W(...q);draft={area:true,pts:[a,[b[0],a[1]],b,[a[0],b[1]]]}}
   if(ges.type==='rect'){const a=W(...ges.q),b=W(...q);draft={rect:true,pts:[a,[b[0],a[1]],b,[a[0],b[1]]]}}
@@ -895,7 +900,7 @@ view.addEventListener('pointermove',e=>{
       const i=item(),k=ges.g[4],n=i.type==='wall'||i.type==='line'?G.node(plan,i,k):[[i,k]],o=i[k==='a'?'b':'a'],t=snap(W(...q),o,new Set(n.map(x=>x[0])));if(Math.hypot(t[0]-o[0],t[1]-o[1])>.05)G.moveEnds(plan,i,[k],t[0]-i[k][0],t[1]-i[k][1]);
     }
     if(ges.g.startsWith('corner:'))dragCorner(room(),+ges.g.slice(7),W(...q));
-    if(ges.g==='opening'){const o=opening(),u=G.hostEdge(host(),o).u;o.pos=ges.pos+d[0]*u[0]+d[1]*u[1];G.fitOpening(host(),o);G.forgetParts(plan,host(),o.wall||0)}
+    if(ges.g==='opening')slideTo(ges,d);
   }
   ges.last=q;redraw();
 });
@@ -1054,5 +1059,5 @@ if(location.protocol.startsWith('http')){
   const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l);
   navigator.serviceWorker?.register('sw.js').catch(e=>console.warn(e));
 }
-PM.app={onReading,toScreen:S,put:(k,p)=>{const[w,l]=G.PIECES[k],i={type:'furniture',piece:k,p,w,l,rot:0};againstWall(i,.45);greet(i);put(i)},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
+PM.app={onReading,toScreen:S,put:(k,p)=>{const[w,l]=G.PIECES[k],i={type:'furniture',piece:k,p,w,l,rot:0};againstWall(i,.45);greet(i);put(i)},open:(type,style,p)=>{const w=wallAt(p,.5);putOpening(w.h,w.w,type,w.s,style)},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
 })(globalThis.PM=globalThis.PM||{});

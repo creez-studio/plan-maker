@@ -6,7 +6,7 @@ const G=PM.geo,FLOOR='#d9d9d8',PAPER='#f3f3f2';
 const letters=i=>{let s='';for(i++;i>0;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s};
 
 const box=(f,x,y,w,l)=>[f(x,y),f(x+w,y),f(x+w,y+l),f(x,y+l),f(x,y)];
-function furniture(i){const f=G.place(i);return PM.lib.symbol(i).map(s=>({pts:s.pts.map(([x,y])=>f(x,y)),fill:s.fill}))}
+function furniture(i){const f=G.place(i);return PM.lib.symbol(i).map(s=>({pts:s.pts.map(([x,y])=>f(x,y)),fill:s.fill,w:s.w}))}
 function gridLines(plan){
   const g={v:[],h:[]};for(const i of plan.items)if(i.type==='grid')g[i.axis].push(i);
   g.v.sort((a,b)=>a.at-b.at);g.h.sort((a,b)=>a.at-b.at);
@@ -26,7 +26,7 @@ function scene(plan,u,{all=false,names=true,legend=false}={}){
   const up=a=>{while(a>Math.PI/2-.01)a-=Math.PI;while(a<-Math.PI/2-.01)a+=Math.PI;return a};
   const fmt=m=>plan.unit==='m'?m.toFixed(2):G.fmt(m,plan.unit).replace(/ [cm]m$/,'');
   const slash=(p,layer)=>line([[p[0]-4*u,p[1]+4*u],[p[0]+4*u,p[1]-4*u]],layer);
-  if(show.furniture)for(const i of plan.items)if(i.type==='furniture')for(const p of furniture(i))line(p.pts,'FURNITURE',{w:.8,fill:p.fill?'#ffffff':null,alpha:.75,color:'#4a4a4a'});
+  if(show.furniture)for(const i of plan.items)if(i.type==='furniture')for(const p of furniture(i))line(p.pts,'FURNITURE',{w:p.w||.8,fill:p.fill?'#ffffff':null,alpha:.75,color:'#4a4a4a'});
   for(const i of plan.items)if(i.type==='stairs'){
     const f=G.place(i),W=i.w,L=i.l;line(box(f,-W/2,-L/2,W,L),'STAIRS',{fill:'#ffffff'});
     for(let k=1;k<i.steps;k++){const y=L/2-L*k/i.steps;line([f(-W/2,y),f(W/2,y)],'STAIRS',{w:.8})}

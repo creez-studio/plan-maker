@@ -20,7 +20,7 @@ function ears(p){                                       // triangles of a simple
 const half=(p,n,c)=>{const o=[],d=q=>q[0]*n[0]+q[1]*n[1]-c;p.forEach((a,i)=>{const b=p[(i+1)%p.length],x=d(a),y=d(b);if(x>=0)o.push(a);if((x>0&&y<0)||(x<0&&y>0)){const t=x/(x-y);o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t])}});return o};
 
 class Mesh{                                            // per corner: position, normal, tone, line group, object, rib position
-  constructor(){this.v=[];this.g=[];this.gap=[];this.bills=[];this.refs=[null];this.part=1;this.box=[1e9,1e9,1e9,-1e9,-1e9,-1e9]}
+  constructor(){this.v=[];this.g=[];this.gap=[];this.bills=[];this.folk=[];this.refs=[null];this.part=1;this.box=[1e9,1e9,1e9,-1e9,-1e9,-1e9]}
   ref(r){this.refs.push(r);return this.refs.length-1}
   next(){this.part=this.part>=199?2:this.part+1;return this.part}
   tri(a,b,c,n,o,to){const many=Array.isArray(n[0]);[a,b,c].forEach((p,i)=>{const m=many?n[i]:n;to.push(p[0],p[1],p[2],m[0],m[1],m[2],o.tone??1,o.part??1,o.ref||0,o.rib?o.rib(p):o.round?-1:0);const x=this.box;for(let k=0;k<3;k++){x[k]=Math.min(x[k],p[k]);x[k+3]=Math.max(x[k+3],p[k])}})}
@@ -46,7 +46,7 @@ class Mesh{                                            // per corner: position, 
     const ids=new Map(),id=g=>{if(!g)return this.next();if(!ids.has(g))ids.set(g,this.next());return ids.get(g)};
     for(const s of list){
       const at=s.xf?p=>place(s.xf(p)):place,Z=z=>base+z*tall;
-      if(s.bill){const p=at([s.x,s.y]);const q=s.person&&at([0,1]);this.bills.push({kind:s.bill,x:p[0],y:p[1],z:Z(s.z||0),w:s.w,h:s.h*tall,ref,person:s.person,near:s.near,real:s.real,face:q&&[q[0]-p[0],q[1]-p[1]],tops:s.tops?.map(t=>t.map(at))});continue}
+      if(s.bill){const p=at([s.x,s.y]);const q=s.person&&at([0,1]);(s.seated?this.folk:this.bills).push({side:s.seated&&at([1,0]),front:s.seated&&at([0,1]),tall,kind:s.bill,x:p[0],y:p[1],z:Z(s.z||0),w:s.w,h:s.h*tall,ref,person:s.person,near:s.near,real:s.real,face:q&&[q[0]-p[0],q[1]-p[1]],tops:s.tops?.map(t=>t.map(at))});continue}
       if(s.line||s.leaf||s.flat||s.star)continue;const o={tone:s.tone,glass:s.glass,part:id(s.g),ref};
       if(s.hull){                                      // a free skin, with its own materials and panel lines
         const G=s.hull.map(R=>R.map(p=>[...at(p),Math.min(Z(p[2]),top)])),K=G.length,n=G[0].length,m=s.close?n:n-1,sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
@@ -209,7 +209,7 @@ class View{
       gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS)&&!gl.isContextLost())throw Error(k+': '+gl.getProgramInfoLog(pr));this.p[k]={id:pr,u:new Proxy({},{get:(o,n)=>o[n]??(o[n]=gl.getUniformLocation(pr,n))})};
     }
     const buf=(fmt)=>{const v=gl.createVertexArray(),b=gl.createBuffer();gl.bindVertexArray(v);gl.bindBuffer(gl.ARRAY_BUFFER,b);const n=fmt.reduce((a,x)=>a+x,0);let o=0;fmt.forEach((x,i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,x,gl.FLOAT,false,n*4,o*4);o+=x});return{v,b,n,count:0}};
-    this.b={solid:buf([3,3,4]),ground:buf([3,3,4]),glass:buf([3,3,4]),gap:buf([3,3,4]),line:buf([3]),bill:buf([3,3,1]),tops:buf([3,3,4])};
+    this.b={solid:buf([3,3,4]),ground:buf([3,3,4]),glass:buf([3,3,4]),gap:buf([3,3,4]),line:buf([3]),bill:buf([3,3,1]),folk:buf([3,3,4]),tops:buf([3,3,4])};
     this.sh={t:gl.createTexture(),f:gl.createFramebuffer(),n:2048};gl.bindTexture(gl.TEXTURE_2D,this.sh.t);gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,2048,2048,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
     for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE]])gl.texParameteri(gl.TEXTURE_2D,a,b);
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.sh.f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,this.sh.t,0);
@@ -218,7 +218,7 @@ class View{
   }
   fill(b,data){const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,b.b);gl.bufferData(gl.ARRAY_BUFFER,data instanceof Float32Array?data:new Float32Array(data),gl.DYNAMIC_DRAW);b.count=data.length/b.n}
   load(mesh,{land=true}={}){
-    this.mesh=mesh;const x=mesh.box[0]>1e8?(mesh.box=[-3,-3,0,3,3,3]):mesh.box;this.fill(this.b.solid,mesh.v);this.fill(this.b.tops,this.above(mesh));this.fill(this.b.glass,mesh.g);this.fill(this.b.gap,mesh.gap||[]);
+    this.mesh=mesh;const x=mesh.box[0]>1e8?(mesh.box=[-3,-3,0,3,3,3]):mesh.box;this.fill(this.b.solid,mesh.v);this.high=mesh;this.seat(mesh.folk);this.fill(this.b.glass,mesh.g);this.fill(this.b.gap,mesh.gap||[]);
     const z=mesh.ground??BASE,c=[(x[0]+x[3])/2,(x[1]+x[4])/2],R=200;this.mid=[...c,(x[2]+x[5])/2];
     const q=[[c[0]-R,c[1]-R,z],[c[0]+R,c[1]-R,z],[c[0]+R,c[1]+R,z],[c[0]-R,c[1]-R,z],[c[0]+R,c[1]+R,z],[c[0]-R,c[1]+R,z]];this.fill(this.b.ground,q.flatMap(p=>[...p,0,0,1,1,0,0,0]));
     this.fill(this.b.line,land?this.land(c,z+.004,Math.max(x[3]-x[0],x[4]-x[1])*1.6+14):[]);
@@ -229,8 +229,14 @@ class View{
     for(let i=0;i<n;i++)for(let j=0;j<n;j++){const q=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]],h=q.map(p=>v[p[0]][p[1]]);for(let l=Math.ceil(Math.min(...h));l<Math.max(...h);l++){const m=[];for(let a=0;a<4;a++){const d=(a+1)%4;if((h[a]<l)!==(h[d]<l)){const t=(l-h[a])/(h[d]-h[a]);m.push(x0+(q[a][0]+(q[d][0]-q[a][0])*t)*s,y0+(q[a][1]+(q[d][1]-q[a][1])*t)*s,z)}}if(m.length>=6)o.push(...m.slice(0,6))}}
     this.lk=key;return this.ld=new Float32Array(o);
   }
+  seat(l){                                              // seated people, kept until somebody moves
+    const key=JSON.stringify(l.map(b=>[b.kind,b.x,b.y,b.z,b.side,b.tall,b.ref]));if(key===this.sat)return;this.sat=key;
+    const m=l.map(b=>PM.seated.mesh(b.kind)),o=new Float32Array(m.reduce((n,x)=>n+x.length/3*10,0));let k=0;
+    l.forEach((b,n)=>{const p=m[n],ax=b.side[0]-b.x,ay=b.side[1]-b.y,fx=b.front[0]-b.x,fy=b.front[1]-b.y;for(let i=0;i<p.length;i+=3){o[k]=b.x+p[i]*ax+p[i+1]*fx;o[k+1]=b.y+p[i]*ay+p[i+1]*fy;o[k+2]=b.z+p[i+2]*b.tall;o[k+5]=1;o[k+6]=.05;o[k+7]=198;o[k+8]=b.ref||0;k+=10}});
+    this.fill(this.b.folk,o);
+  }
   above(mesh){
-    const m=new Mesh();let id=200;const fine=()=>(id=id>=250?200:id+1);for(const b of mesh.bills){
+    const m=new Mesh();let id=200;const fine=()=>(id=id>=250?200:id+1);for(const b of[...mesh.bills,...mesh.folk]){
       if(b.tops){let z=b.z+(b.real||1.7);for(const p of b.tops){m.prism(p,z,z+.004,{tone:1,part:fine(),ref:b.ref});z+=.005}}
       else{const r=b.w*.42,n=40,z=b.z+b.h*.6;m.prism(Array.from({length:n},(_,i)=>{const a=i/n*2*Math.PI,q=r*(.9+.08*Math.sin(i*2.6)+.05*Math.sin(i*1.1));return[b.x+q*Math.cos(a),b.y+q*Math.sin(a)]}),z,z+.01,{tone:.9,part:255,ref:b.ref})}
     }
@@ -250,11 +256,11 @@ class View{
     return{...b,V:mat(b.r,b.u,b.e,c,2*k/W,2*k/H,D),D:D*2};
   }
   render(){
-    const gl=this.gl,cam=this.camera(),x=this.mesh.box,R=hyp(x[3]-x[0],x[4]-x[1],x[5]-x[2])/2+1.5,L=mat(SUN.r,SUN.u,SUN.e,this.mid,1/R,1/R,R*3),B=this.b,draw=(b,m=gl.TRIANGLES)=>{if(b.count){gl.bindVertexArray(b.v);gl.drawArrays(m,0,b.count)}},use=p=>{gl.useProgram(p.id);return p.u};let u;
+    const gl=this.gl,cam=this.camera(),x=this.mesh.box,R=hyp(x[3]-x[0],x[4]-x[1],x[5]-x[2])/2+1.5,L=mat(SUN.r,SUN.u,SUN.e,this.mid,1/R,1/R,R*3),B=this.b,over=this.pitch>1.2;if(over&&this.high){this.fill(B.tops,this.above(this.high));this.high=null}const draw=(b,m=gl.TRIANGLES)=>{if(b.count){gl.bindVertexArray(b.v);gl.drawArrays(m,0,b.count)}},use=p=>{gl.useProgram(p.id);return p.u};let u;
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,this.sh.f);gl.viewport(0,0,2048,2048);gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,2);u=use(this.p.shadow);gl.uniformMatrix4fv(u.uL,false,L);draw(B.solid);gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,this.sh.f);gl.viewport(0,0,2048,2048);gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,2);u=use(this.p.shadow);gl.uniformMatrix4fv(u.uL,false,L);draw(B.solid);draw(B.folk);gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb.f);gl.viewport(0,0,this.fb.W,this.fb.H);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);gl.clearBufferfv(gl.COLOR,0,[.955,.955,.95,1]);gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]);gl.clearBufferfv(gl.DEPTH,0,[1]);
-    u=use(this.p.solid);gl.uniformMatrix4fv(u.uV,false,cam.V);gl.uniformMatrix4fv(u.uL,false,L);gl.uniform3fv(u.uD,SUN.e);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.sh.t);gl.uniform1i(u.uS,0);draw(B.ground);if(this.pitch>1.2)draw(B.tops);gl.depthMask(false);gl.drawBuffers([gl.NONE,gl.COLOR_ATTACHMENT1]);draw(B.glass);draw(B.gap);gl.depthMask(true);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);draw(B.solid);   // glass marks what is behind it as part of the building
+    u=use(this.p.solid);gl.uniformMatrix4fv(u.uV,false,cam.V);gl.uniformMatrix4fv(u.uL,false,L);gl.uniform3fv(u.uD,SUN.e);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.sh.t);gl.uniform1i(u.uS,0);draw(B.ground);draw(over?B.tops:B.folk);gl.depthMask(false);gl.drawBuffers([gl.NONE,gl.COLOR_ATTACHMENT1]);draw(B.glass);draw(B.gap);gl.depthMask(true);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);draw(B.solid);   // glass marks what is behind it as part of the building
     gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE]);u=use(this.p.line);gl.uniformMatrix4fv(u.uV,false,cam.V);draw(B.line,gl.LINES);
     const e=cam.e,above=this.pitch>1.2,V=cam.V,stand=Math.max(Math.cos(this.pitch),.74),v=[];
     const bills=(above?[]:this.mesh.bills).map(b=>({...b,d:b.x*e[0]+b.y*e[1]+b.z*e[2]})).sort((a,b)=>a.d-b.d);
@@ -300,7 +306,7 @@ function model(key,kind){
   if(kind==='room'){const n=build(PM.layout.sample(key));n.ground=BASE;return{m:n,front:0,pitch:.8,side:-.62}}
   const m=new Mesh();m.ground=0;
   if(kind==='furniture'){
-    const d=PM.lib.ITEMS.get(key);m.parts(PM.lib.solids({piece:key,w:d.w,l:d.l}),P,0,0);for(const b of m.bills){const w=b.person?.42:b.w/2;m.box=[Math.min(m.box[0],b.x-w),Math.min(m.box[1],b.y-.3),0,Math.max(m.box[3],b.x+w),Math.max(m.box[4],b.y+.3),Math.max(m.box[5],b.z+(b.real||b.h))]}
+    const d=PM.lib.ITEMS.get(key);m.parts(PM.lib.solids({piece:key,w:d.w,l:d.l}),P,0,0);for(const b of[...m.bills,...m.folk]){const w=b.person?.42:b.w/2;m.box=[Math.min(m.box[0],b.x-w),Math.min(m.box[1],b.y-.3),0,Math.max(m.box[3],b.x+w),Math.max(m.box[4],b.y+.3),Math.max(m.box[5],b.z+(b.real||b.h))]}
     const car=CARS.test(key);return{m,front:car?Math.PI:0,pitch:.5,side:car?2.55:.6};
   }
   const T=kind==='door'?PM.lib.DOORS:PM.lib.WINDOWS,d=T[key],o={type:kind,style:key,width:d.w,height:d.h||2.1,outward:kind==='door'},t=.15,s=d.sill||0,z=Math.max(2.5,s+o.height+.35),e=key==='pocket'||key==='barn'?d.w:.4,w=(a,b,z0,z1)=>m.prism([[a,0],[b,0],[b,t],[a,t]].map(P),z0,z1,{part:1});   // a short piece of wall around the opening
