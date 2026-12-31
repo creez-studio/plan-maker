@@ -994,7 +994,7 @@ dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
 const home=$('#home'),OPEN=KEY+'-open',atHome=()=>!home.hidden;
 const seen={set:v=>{try{v?sessionStorage.setItem(OPEN,v):sessionStorage.removeItem(OPEN)}catch{}},get:()=>{try{return sessionStorage.getItem(OPEN)}catch{}}};
 // iPhone and iPad (which calls itself a Mac), in the browser and not yet on the Home Screen
-const apple=(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)&&!navigator.standalone&&!matchMedia('(display-mode:standalone)').matches;
+const apple=(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)&&!navigator.standalone&&!navigator.bluetooth&&!matchMedia('(display-mode:standalone)').matches;
 let seek='';
 const titled=()=>{document.title=atHome()?'Space Trace':plan.name+' - Space Trace'};
 function closeHome(){seen.set(plan.id);if(!atHome())return;home.hidden=true;titled();for(const e of document.querySelectorAll('header,main'))e.inert=false;$('#stage').append($('#toast'));draw3()}
@@ -1161,7 +1161,7 @@ const finder=new PM.ble.RangeFinder((s,msg,o)=>{
 },onReading);
 function linkDialog(){
   if(link==='on'||link==='lost')show(`<div class="head"><h2>Laser connected</h2><button class="link" data-d="close">Close</button></div><p>Select a wall, then press the button on the range finder. The wall takes that length and the next wall is selected.</p><p>Area mode adds a whole rectangle room from its two readings. Volume mode adds the ceiling height too.</p>${readings.length?`<h3>Last readings</h3><ul class="list">${readings.slice(0,8).map((x,i)=>`<li><div class="item"><span>${x.mode===1?x.v.toFixed(1)+'°':x.mode===3||x.mode===4?'Area or volume':fmt(x.v)}</span><span>${new Date(x.t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span></div>${[1,3,4].includes(x.mode)?'':`<button class="link" data-d="usereading" data-i="${i}">Use</button>`}</li>`).join('')}</ul>`:''}<p class="note">${finder.native||globalThis.STshell?'This range finder connects by itself when you turn it on. Disconnect stops that.':''}</p><button data-d="off">Disconnect</button>`);
-  else if(!finder.supported)show(`<div class="head"><h2>Bluetooth is not available here</h2><button class="link" data-d="close">Close</button></div><p>Open Space Trace in Google Chrome on an Android phone, Android tablet, Mac or Windows computer. Safari, iPhone and iPad browsers cannot connect to the laser.</p><p>You can still draw here and type the lengths.</p>`);
+  else if(!finder.supported)show(`<div class="head"><h2>Bluetooth is not available here</h2><button class="link" data-d="close">Close</button></div><p>Browsers on iPhone and iPad, and Safari, cannot connect to the laser. Use the Space Trace app, or open this page in Google Chrome on an Android device, Mac or Windows computer.</p><p>You can still draw here and type the lengths.</p>`);
   else show(`<div class="head"><h2>Connect the laser</h2><button class="link" data-d="close">Close</button></div><p>Turn on the range finder and its Bluetooth, and close the FNIRSI app.</p><div class="row"><button class="pri" data-d="search">Find range finder</button><button data-d="all">Show all devices</button></div>`);
 }
 $('#link').onclick=linkDialog;small.addEventListener('change',render);tiny.addEventListener('change',render);$('#plans').onclick=openHome;$('#export').onclick=()=>exportDialog();
