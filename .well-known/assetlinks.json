@@ -1,0 +1,1 @@
+[{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "android_app", "package_name": "work.teamfourfolds.plan", "sha256_cert_fingerprints": ["E2:FD:FD:07:64:6D:0B:F2:C9:CE:86:A4:0D:EC:39:52:FF:30:81:19:76:AC:47:3B:10:01:13:4B:A2:56:B9:38"]}}]

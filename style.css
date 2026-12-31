@@ -164,3 +164,5 @@ body.carrying,body.carrying *{cursor:grabbing!important}
 .field input.code{font-size:34px;height:60px;letter-spacing:2px;font-variant-numeric:tabular-nums}.field input.code::placeholder{color:#b9b9b6;font-weight:400}
 @media (max-width:599px){#home{padding-left:16px;padding-right:16px}#home .top{min-height:72px}h1{font-size:25px}.start{grid-template-columns:1fr 1fr;gap:8px;margin-bottom:26px}.start .fresh{grid-column:1/-1;min-height:96px}.start button{padding:14px;min-height:104px}.start button span{font-size:14px}.cards{grid-template-columns:1fr 1fr;gap:18px 12px}.proj span{font-size:14px}#seek{width:150px}#plans{gap:7px;padding:0 6px}#plans svg{flex:none;width:20px}p.code{font-size:48px}}
 #plans svg{flex:none}
+.tip{display:flex;align-items:center;gap:14px;margin-top:32px;border-top:1px solid var(--line);padding-top:18px}.tip p{flex:1;margin:0}.tip button{flex:none}
+.steps{margin:0 0 14px;padding-left:22px}.steps li{margin-bottom:12px;padding-left:4px}.steps svg{display:inline-block;vertical-align:-6px}

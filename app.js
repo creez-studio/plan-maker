@@ -945,6 +945,10 @@ view.addEventListener('wheel',e=>{
   if(e.ctrlKey||e.metaKey||(e.deltaMode===0&&Math.abs(e.deltaY)>=100&&!e.deltaX))zoom(Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*.008),...q);
   else{cam.x+=e.deltaX/cam.k;cam.y+=e.deltaY/cam.k;redraw()}
 },{passive:false});
+if('ongesturechange'in window&&!navigator.maxTouchPoints)for(const q of['#view','#view3','#lib']){      // trackpad pinch in Safari and the Mac app
+  let z=1;const c=$(q);c.addEventListener('gesturestart',e=>{e.preventDefault();z=1});c.addEventListener('gestureend',e=>e.preventDefault());
+  c.addEventListener('gesturechange',e=>{e.preventDefault();e.target.dispatchEvent(new WheelEvent('wheel',{deltaY:-Math.log(e.scale/z)/.008,ctrlKey:true,clientX:e.clientX,clientY:e.clientY,bubbles:true,cancelable:true}));z=e.scale});
+}
 document.addEventListener('keydown',e=>{
   if(dlg.open||atHome())return;const typingNow=/INPUT|SELECT/.test(e.target.tagName),z=(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z';
   if(held){if(e.key==='Escape')drop(false);return}
@@ -989,6 +993,8 @@ dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
 // ---- Start page: new project, recent projects ----
 const home=$('#home'),OPEN=KEY+'-open',atHome=()=>!home.hidden;
 const seen={set:v=>{try{v?sessionStorage.setItem(OPEN,v):sessionStorage.removeItem(OPEN)}catch{}},get:()=>{try{return sessionStorage.getItem(OPEN)}catch{}}};
+// iPhone and iPad (which calls itself a Mac), in the browser and not yet on the Home Screen
+const apple=(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)&&!navigator.standalone&&!matchMedia('(display-mode:standalone)').matches;
 let seek='';
 function closeHome(){seen.set(plan.id);if(!atHome())return;home.hidden=true;for(const e of document.querySelectorAll('header,main'))e.inert=false;$('#stage').append($('#toast'));draw3()}
 function openHome(){
@@ -1009,7 +1015,7 @@ function homeView(){
     <button data-h="code"><strong>Open with a code</strong><span>Sent from your tablet, phone or computer</span></button>
     <button data-h="file"><strong>Open a backup file</strong><span>A .json file saved from Plan Maker</span></button></div>
   <div class="rhead"><h2>Recent projects</h2>${all.length>6?`<input id="seek" type="search" placeholder="Find a project" aria-label="Find a project" autocomplete="off" value="${esc(seek)}">`:''}</div>
-  <ul class="cards" id="cards"></ul>`;
+  <ul class="cards" id="cards"></ul>${apple?'<div class="tip"><p><strong>Use Plan Maker like an app.</strong> Add it to your Home Screen. It opens full screen and works without internet.</p><button data-h="add">Show me how</button></div>':''}`;
   cards();
 }
 function cards(){
@@ -1026,6 +1032,9 @@ function thumb(c,p){
   D.paint(x,{...p,items:p.items.filter(i=>!['grid','dim','section','text'].includes(i.type)),show:{...p.show,dims:false,contours:false,shade:false,centre:false}},[...v,v[0]+w/k,v[1]+h/k],k,{names:false,plain:true});
 }
 const freeName=(n,skip)=>{const has=x=>plans.some(p=>p!==skip&&!p.temp&&p.name===x);if(!has(n))return n;let i=2;while(has(`${n} (${i})`))i++;return`${n} (${i})`};
+function addDialog(){
+  show(`<div class="head"><h2>Add to Home Screen</h2><button class="link" data-d="close">Close</button></div><ol class="steps"><li>Tap the <strong>Share</strong> button <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg> in the browser bar. If you do not see it, tap the three dots first.</li><li>Choose <strong>Add to Home Screen</strong>. You may need to scroll down.</li><li>Tap <strong>Add</strong>, then open Plan Maker from its new icon.</li></ol>${mine().length?'<p class="note">The Home Screen app starts with an empty list. To move a project across, open it here, press Export, then Send to computer, and type the code in the app.</p>':''}`);
+}
 function newDialog(){
   let i=mine().length+1;while(plans.some(p=>!p.temp&&p.name==='Project '+i))i++;
   const last=mine()[0]||plan,W=[.1,.15,.2,.23,.3];if(!W.some(w=>Math.abs(w-last.wall)<.001)){W.push(last.wall);W.sort((a,b)=>a-b)}
@@ -1046,7 +1055,7 @@ function moreDialog(id){
   <form class="field" id="ren" ${n}><label for="pn">Project name</label><div class="meas"><input id="pn" maxlength="60" autocomplete="off" value="${esc(p.name)}"><button>Rename</button></div></form>
   <ul class="list"><li><button class="item" data-d="open" ${n}><span>Open</span></button></li><li><button class="item" data-d="send" ${n}><span>${sendName}</span></button></li><li><button class="item" data-d="copy" ${n}><span>Make a copy</span></button></li><li><button class="item del" data-d="del" ${n}><span>Delete</span></button></li></ul>`);
 }
-home.addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(b)({new:newDialog,code:codeDialog,file:()=>$('#file').click(),back:closeHome,open:()=>openPlan(plans.find(p=>p.id===b.dataset.id)),more:()=>moreDialog(b.dataset.id)})[b.dataset.h]()});
+home.addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(b)({new:newDialog,code:codeDialog,add:addDialog,file:()=>$('#file').click(),back:closeHome,open:()=>openPlan(plans.find(p=>p.id===b.dataset.id)),more:()=>moreDialog(b.dataset.id)})[b.dataset.h]()});
 home.addEventListener('input',e=>{if(e.target.id==='seek'){seek=e.target.value;cards()}});
 
 // ---- Send to another device: the plan waits up to 10 minutes behind a 6 digit code ----
@@ -1168,5 +1177,11 @@ if(location.protocol.startsWith('http')){
   const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l);
   navigator.serviceWorker?.register('sw.js').catch(e=>console.warn(e));
 }
-PM.app={onReading,toScreen:S,put:(k,p)=>{const[w,l]=G.PIECES[k],i={type:'furniture',piece:k,p,w,l,rot:0};againstWall(i,.45);greet(i);put(i)},open:(type,style,p)=>{const w=wallAt(p,.5);putOpening(w.h,w.w,type,w.s,style)},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
+// Asked for from outside: app shortcuts (?do=new) and the menus of the Mac and Windows apps
+const inText=()=>{const e=document.activeElement;return e?.tagName==='INPUT'&&e.offsetWidth>0};
+const DO={new:()=>{openHome();newDialog()},code:()=>{openHome();codeDialog()},file:()=>$('#file').click(),home:openHome,export:()=>{if(!atHome()&&!$('#export').disabled)exportDialog()},send:()=>{if(!atHome())sendPlan(plan)},laser:()=>{if(!atHome())linkDialog()},'3d':()=>{if(!atHome())ACTIONS.mode3()},in:()=>zoom(1.3),out:()=>zoom(1/1.3),fit:()=>fit(),
+  undo:()=>inText()?document.execCommand('undo'):atHome()||dlg.open||step(undo,redo),redo:()=>inText()?document.execCommand('redo'):atHome()||dlg.open||step(redo,undo)};
+const run=n=>{if(!Object.hasOwn(DO,n)||held)return false;if(dlg.open&&!/do$/.test(n))dlg.close();DO[n]();return true};
+{const q=new URLSearchParams(location.search).get('do');if(q){history.replaceState(null,'',location.pathname);if(q==='new'||q==='code')run(q)}}
+PM.app={do:run,onReading,toScreen:S,put:(k,p)=>{const[w,l]=G.PIECES[k],i={type:'furniture',piece:k,p,w,l,rot:0};againstWall(i,.45);greet(i);put(i)},open:(type,style,p)=>{const w=wallAt(p,.5);putOpening(w.h,w.w,type,w.s,style)},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
 })(globalThis.PM=globalThis.PM||{});
