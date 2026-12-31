@@ -738,7 +738,7 @@ $('#lib').addEventListener('touchmove',e=>{if(held&&e.cancelable)e.preventDefaul
 $('#lib').addEventListener('dragstart',e=>e.preventDefault());
 function render(){
   bad=G.issues(plan);const ck=$('#check');ck.hidden=!bad.length||!!pick;ck.textContent=`${bad.length} to check`;
-  $('#planname').textContent=plan.name;$('#unitb').textContent=plan.unit;document.title=plan.name+' - Plan Maker';
+  $('#planname').textContent=plan.name;$('#unitb').textContent=plan.unit;titled();
   $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length;$('#export').disabled=!G.bounds(plan);
   view.classList.toggle('draw',tool!=='Select'||!!pick);view.setAttribute('aria-label',`Floor plan with ${plan.rooms.length} ${plan.rooms.length===1?'room':'rooms'}`);
   rail();const o=options(),box=$('#opts');if(box.dataset.o!==o){const x=box.querySelector('.chips')?.scrollLeft||0;box.dataset.o=o;box.innerHTML=o;const n=box.querySelector('.chips');if(n)n.scrollLeft=x}
@@ -996,10 +996,11 @@ const seen={set:v=>{try{v?sessionStorage.setItem(OPEN,v):sessionStorage.removeIt
 // iPhone and iPad (which calls itself a Mac), in the browser and not yet on the Home Screen
 const apple=(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)&&!navigator.standalone&&!matchMedia('(display-mode:standalone)').matches;
 let seek='';
-function closeHome(){seen.set(plan.id);if(!atHome())return;home.hidden=true;for(const e of document.querySelectorAll('header,main'))e.inert=false;$('#stage').append($('#toast'));draw3()}
+const titled=()=>{document.title=atHome()?'Plan Maker':plan.name+' - Plan Maker'};
+function closeHome(){seen.set(plan.id);if(!atHome())return;home.hidden=true;titled();for(const e of document.querySelectorAll('header,main'))e.inert=false;$('#stage').append($('#toast'));draw3()}
 function openHome(){
   if(held)drop(false);if(lib)closeLib(true);if(draft||tool!=='Select')ACTIONS.cancel();select(null);seen.set(null);seek='';
-  home.hidden=false;for(const e of document.querySelectorAll('header,main'))e.inert=true;$('#toast').classList.remove('on');home.append($('#toast'));homeView();home.scrollTop=0;
+  home.hidden=false;for(const e of document.querySelectorAll('header,main'))e.inert=true;$('#toast').classList.remove('on');home.append($('#toast'));homeView();titled();home.scrollTop=0;
 }
 const when=t=>{
   const d=new Date(t),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()),ago=Math.round((day(n)-day(d))/864e5),h=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
@@ -1033,7 +1034,7 @@ function thumb(c,p){
 }
 const freeName=(n,skip)=>{const has=x=>plans.some(p=>p!==skip&&!p.temp&&p.name===x);if(!has(n))return n;let i=2;while(has(`${n} (${i})`))i++;return`${n} (${i})`};
 function addDialog(){
-  show(`<div class="head"><h2>Add to Home Screen</h2><button class="link" data-d="close">Close</button></div><ol class="steps"><li>Tap the <strong>Share</strong> button <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg> in the browser bar. If you do not see it, tap the three dots first.</li><li>Choose <strong>Add to Home Screen</strong>. You may need to scroll down.</li><li>Tap <strong>Add</strong>, then open Plan Maker from its new icon.</li></ol>${mine().length?'<p class="note">The Home Screen app starts with an empty list. To move a project across, open it here, press Export, then Send to computer, and type the code in the app.</p>':''}`);
+  show(`<div class="head"><h2>Add to Home Screen</h2><button class="link" data-d="close">Close</button></div><ol class="steps"><li>Tap the <strong>Share</strong> button <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg>. On newer iPhones, tap the <strong>menu button</strong> next to the web address first.</li><li>Choose <strong>Add to Home Screen</strong>. If you do not see it, tap <strong>View More</strong> or scroll down.</li><li>Tap <strong>Add</strong>, then open Plan Maker from its new icon.</li></ol>${mine().length?'<p class="note">The Home Screen app starts with an empty list. To move a project across, open it here, press Export, then Send to computer, and type the code in the app.</p>':''}`);
 }
 function newDialog(){
   let i=mine().length+1;while(plans.some(p=>!p.temp&&p.name==='Project '+i))i++;
