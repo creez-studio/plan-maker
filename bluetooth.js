@@ -26,23 +26,58 @@ class Collector{
     return frames;
   }
 }
-// onState('off'|'connecting'|'on'|'lost', message), onReading({mode, parts, result})
+// onState('off'|'connecting'|'on'|'lost', message, {fresh}), onReading({mode, parts, result})
+// The last used range finder is remembered. Where the system allows it, the app waits for it and connects by itself.
+const KEEP='plan-maker-laser',rest=ms=>new Promise(r=>setTimeout(r,ms));
+const saved=()=>{try{return JSON.parse(localStorage.getItem(KEEP))}catch{return null}},keep=v=>{try{v?localStorage.setItem(KEEP,JSON.stringify(v)):localStorage.removeItem(KEEP)}catch{}};
 class RangeFinder{
-  constructor(onState,onReading){this.onState=onState;this.onReading=onReading;this.device=null;this.last=0;this.wanted=false}
+  constructor(onState,onReading){this.onState=onState;this.onReading=onReading;this.device=null;this.last=0;this.wanted=false;this.turn=0;this.live=false}
   get supported(){return !!navigator.bluetooth}
+  get native(){return !!navigator.bluetooth?.native}            // the Mac, iPhone and Android apps
+  get name(){return (this.device?.name||saved()?.name||'').replace(/^fnirsi[\s_-]*/i,'')||'Range finder'}
+  get remembers(){return !!saved()}
   async connect(any){
-    let d;
+    globalThis.STshell?.auto(false);let d;
     try{
       d=await navigator.bluetooth.requestDevice(any?{acceptAllDevices:true,optionalServices:[SERVICE]}:{filters:[{namePrefix:'fnirsi'},{namePrefix:'FNIRSI'}],optionalServices:[SERVICE]});
     }catch(e){if(e.name!=='NotFoundError')this.onState('off',e.message);return}
-    if(this.device&&this.device!==d){this.wanted=false;this.device.gatt.disconnect()}
-    this.device=d;this.wanted=true;
-    d.ongattserverdisconnected=()=>{if(this.device===d)this.dropped()};
-    try{await this.open()}catch(e){this.wanted=false;if(d.gatt.connected)d.gatt.disconnect();this.onState('off','Could not connect. Turn the range finder off and on, close the FNIRSI app, then try again.')}
+    await this.use(d);
   }
-  async open(){
-    this.onState('connecting');
-    const c=new Collector(),svc=await(await this.device.gatt.connect()).getPrimaryService(SERVICE);
+  async use(d){
+    const t=this.take(d);
+    try{this.onState('connecting');await this.open(t);if(t===this.turn)this.onState('on','',{fresh:true})}
+    catch(e){if(t!==this.turn)return;this.wanted=false;d.gatt.disconnect();this.onState('off','Could not connect. Turn the range finder off and on, close the FNIRSI app, then try again.')}
+  }
+  take(d){
+    if(this.device&&this.device!==d)this.device.gatt.disconnect();
+    this.device=d;this.wanted=true;d.ongattserverdisconnected=()=>{if(this.device===d)this.dropped()};return++this.turn;
+  }
+  // Called when the app opens: wait for the range finder used last time.
+  async auto(){
+    const k=saved(),b=navigator.bluetooth;if(!k||this.wanted||!b)return;
+    if(globalThis.STshell){STshell.auto(true,k.name);return}      // the Windows app looks for it and calls seek()
+    if(!b.getDevices||!(this.native||'watchAdvertisements'in(globalThis.BluetoothDevice?.prototype||{})))return;
+    let d;try{d=(await b.getDevices({id:k.id})).find(x=>x.id===k.id)}catch(e){console.warn(e)}
+    if(d&&!this.wanted)this.wait(d);
+  }
+  async seek(name){                                          // Windows app only
+    if(this.wanted&&this.live)return;
+    try{const d=await navigator.bluetooth.requestDevice({filters:[{name}],optionalServices:[SERVICE]}),t=this.take(d);await this.open(t);if(t===this.turn)this.onState('on','',{fresh:true})}catch(e){if(!this.live)this.wanted=false}
+  }
+  async wait(d){                                             // quiet: nothing shows until it is there
+    const t=this.take(d),from=Date.now();
+    while(t===this.turn&&this.wanted){
+      try{
+        if(!this.native&&d.watchAdvertisements)await this.heard(d);
+        await this.open(t,true);if(t===this.turn)this.onState('on','',{fresh:true});return;
+      }catch{}
+      if(!this.native&&Date.now()-from>6e5){if(t===this.turn)this.wanted=false;return}
+      await rest(this.native?1500:6000);
+    }
+  }
+  async heard(d){const stop=new AbortController();try{await new Promise((r,j)=>{d.addEventListener('advertisementreceived',r,{once:true,signal:stop.signal});d.watchAdvertisements({signal:stop.signal}).catch(j)})}finally{stop.abort()}}
+  async open(t,patient){
+    const c=new Collector(),svc=await(await this.device.gatt.connect(patient?{patient}:undefined)).getPrimaryService(SERVICE);
     if(this.notify)this.notify.oncharacteristicvaluechanged=null;
     this.notify=await svc.getCharacteristic(NOTIFY);
     this.notify.oncharacteristicvaluechanged=e=>{
@@ -55,7 +90,9 @@ class RangeFinder{
       const w=await svc.getCharacteristic(WRITE),ask=Uint8Array.from([0,7,2,7,0x0e,0,0,0,0]);
       await(w.properties.write?w.writeValueWithResponse(ask):w.writeValueWithoutResponse(ask));
     }catch(e){console.warn('State request failed',e)}
-    this.onState('on');
+    if(t!==this.turn)throw Error('Replaced');
+    if(!this.device.gatt.connected)throw Error('Gone again');
+    this.live=true;keep({id:this.device.id,name:this.device.name||''});
   }
   receive(frame){
     let g={};
@@ -65,16 +102,18 @@ class RangeFinder{
     this.last=now;this.onReading({mode:g[1],parts:[g[2]||0,g[3]||0,g[4]||0],result:g[5]});
   }
   async dropped(){
-    if(!this.wanted){this.onState('off');return}
-    if(this.retrying)return;
-    this.retrying=true;this.onState('lost');
-    for(let i=0;i<5&&this.wanted;i++){
-      await new Promise(r=>setTimeout(r,1000*(i+1)));
-      try{if(this.wanted){await this.open();this.retrying=false;return}}catch{}
+    if(!this.live)return;                                    // the attempt that failed reports it itself
+    this.live=false;if(!this.wanted){this.onState('off');return}
+    const t=++this.turn,from=Date.now();this.onState('lost');
+    for(let i=0;Date.now()-from<15000&&t===this.turn&&this.wanted;i++){
+      await rest(1000*Math.min(3,i+1));
+      try{if(t===this.turn&&this.wanted){await this.open(t);if(t===this.turn)this.onState('on');return}}catch{}
     }
-    this.retrying=false;if(this.wanted){this.wanted=false;this.onState('off','Range finder disconnected. Turn it on and connect again.')}
+    if(t!==this.turn||!this.wanted)return;
+    this.onState('off','Range finder switched off. '+(this.native?'It connects by itself when you turn it on.':'Turn it on to connect again.'));
+    if(globalThis.STshell){this.wanted=false;this.auto()}else this.wait(this.device);
   }
-  disconnect(){this.wanted=false;if(this.device?.gatt.connected)this.device.gatt.disconnect();else this.onState('off')}
+  disconnect(){const on=this.live;this.wanted=false;this.live=false;this.turn++;keep(null);globalThis.STshell?.auto(false);this.device?.gatt.disconnect();this.onState('off')}
 }
 PM.ble={RangeFinder,Collector,decodeFrame};
 })(globalThis.PM=globalThis.PM||{});

@@ -516,7 +516,7 @@ function parse(text,unit){
 // ---- Saved data: rebuild every field so a damaged or foreign file cannot break the app ----
 function clean(d){
   const num=(v,f=null,lo=0,hi=1000)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi?v:f,str=(v,f)=>typeof v==='string'&&v.trim()?v.trim().slice(0,60):f;
-  if(!d||!Array.isArray(d.rooms))throw Error('This is not a Plan Maker file');
+  if(!d||!Array.isArray(d.rooms))throw Error('This is not a Space Trace file');
   const seen=new Set(),keepId=v=>{let i=typeof v==='string'&&/^[a-z0-9]{1,16}$/.test(v)&&!seen.has(v)?v:uid();seen.add(i);return i},plan={id:str(d.id,uid()),name:str(d.name,'Untitled plan'),unit:['m','cm','mm','ft'].includes(d.unit)?d.unit:'m',wall:num(d.wall,.15,.01,2),updated:num(d.updated,Date.now(),0,1e15),rooms:[],items:[],show:{},joins:[],checks:{},okay:[]},list=v=>Array.isArray(v)&&v.length<200&&v.some(x=>x!=null)?v.map(x=>num(x)):null;
   const opening=(o,wall)=>({id:uid(),type:o.type==='window'?'window':'door',...(wall===undefined?{}:{wall}),style:Object.hasOwn(o.type==='window'?PM.lib.WINDOWS:PM.lib.DOORS,o.style)?o.style:'single',pos:num(o.pos,0),width:num(o.width,.9,.05),height:num(o.height,2.1),sill:num(o.sill,0),right:!!o.right,outward:!!o.outward});
   d.rooms.forEach((r,k)=>{

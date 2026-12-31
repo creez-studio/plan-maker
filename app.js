@@ -996,7 +996,7 @@ const seen={set:v=>{try{v?sessionStorage.setItem(OPEN,v):sessionStorage.removeIt
 // iPhone and iPad (which calls itself a Mac), in the browser and not yet on the Home Screen
 const apple=(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)&&!navigator.standalone&&!matchMedia('(display-mode:standalone)').matches;
 let seek='';
-const titled=()=>{document.title=atHome()?'Plan Maker':plan.name+' - Plan Maker'};
+const titled=()=>{document.title=atHome()?'Space Trace':plan.name+' - Space Trace'};
 function closeHome(){seen.set(plan.id);if(!atHome())return;home.hidden=true;titled();for(const e of document.querySelectorAll('header,main'))e.inert=false;$('#stage').append($('#toast'));draw3()}
 function openHome(){
   if(held)drop(false);if(lib)closeLib(true);if(draft||tool!=='Select')ACTIONS.cancel();select(null);seen.set(null);seek='';
@@ -1011,12 +1011,12 @@ const mine=()=>plans.filter(p=>!p.temp).sort((a,b)=>b.updated-a.updated);
 const plus='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>',dots='<svg viewBox="0 0 24 24" aria-hidden="true"><path class="b" d="M5 12h.01M12 12h.01M19 12h.01" stroke-linecap="round"/></svg>';
 function homeView(){
   const all=mine(),back=all.includes(plan);
-  $('#homein').innerHTML=`<div class="top"><h1>Plan Maker</h1>${back?`<button data-h="back">Back to ${esc(plan.name)}</button>`:''}</div>
+  $('#homein').innerHTML=`<div class="top"><h1>${PM.logo.line}</h1>${back?`<button data-h="back">Back to ${esc(plan.name)}</button>`:''}</div>
   <div class="start"><button class="fresh" data-h="new">${plus}<span>New project</span></button>
     <button data-h="code"><strong>Open with a code</strong><span>Sent from your tablet, phone or computer</span></button>
-    <button data-h="file"><strong>Open a backup file</strong><span>A .json file saved from Plan Maker</span></button></div>
+    <button data-h="file"><strong>Open a backup file</strong><span>A .json file saved from Space Trace</span></button></div>
   <div class="rhead"><h2>Recent projects</h2>${all.length>6?`<input id="seek" type="search" placeholder="Find a project" aria-label="Find a project" autocomplete="off" value="${esc(seek)}">`:''}</div>
-  <ul class="cards" id="cards"></ul>${apple?'<div class="tip"><p><strong>Use Plan Maker like an app.</strong> Add it to your Home Screen. It opens full screen and works without internet.</p><button data-h="add">Show me how</button></div>':''}`;
+  <ul class="cards" id="cards"></ul>${apple?'<div class="tip"><p><strong>Use Space Trace like an app.</strong> Add it to your Home Screen. It opens full screen and works without internet.</p><button data-h="add">Show me how</button></div>':''}`;
   cards();
 }
 function cards(){
@@ -1034,7 +1034,7 @@ function thumb(c,p){
 }
 const freeName=(n,skip)=>{const has=x=>plans.some(p=>p!==skip&&!p.temp&&p.name===x);if(!has(n))return n;let i=2;while(has(`${n} (${i})`))i++;return`${n} (${i})`};
 function addDialog(){
-  show(`<div class="head"><h2>Add to Home Screen</h2><button class="link" data-d="close">Close</button></div><ol class="steps"><li>Tap the <strong>Share</strong> button <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg>. On newer iPhones, tap the <strong>menu button</strong> next to the web address first.</li><li>Choose <strong>Add to Home Screen</strong>. If you do not see it, tap <strong>View More</strong> or scroll down.</li><li>Tap <strong>Add</strong>, then open Plan Maker from its new icon.</li></ol>${mine().length?'<p class="note">The Home Screen app starts with an empty list. To move a project across, open it here, press Export, then Send to computer, and type the code in the app.</p>':''}`);
+  show(`<div class="head"><h2>Add to Home Screen</h2><button class="link" data-d="close">Close</button></div><ol class="steps"><li>Tap the <strong>Share</strong> button <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg>. On newer iPhones, tap the <strong>menu button</strong> next to the web address first.</li><li>Choose <strong>Add to Home Screen</strong>. If you do not see it, tap <strong>View More</strong> or scroll down.</li><li>Tap <strong>Add</strong>, then open Space Trace from its new icon.</li></ol>${mine().length?'<p class="note">The Home Screen app starts with an empty list. To move a project across, open it here, press Export, then Send to computer, and type the code in the app.</p>':''}`);
 }
 function newDialog(){
   let i=mine().length+1;while(plans.some(p=>!p.temp&&p.name==='Project '+i))i++;
@@ -1106,7 +1106,7 @@ function exportDialog(got){
   show(`<div class="head"><h2>${got||'Export'}</h2><button class="link" data-d="close">${got?'Start editing':'Close'}</button></div>
   ${got?'<p>It is saved in your recent projects on this device. Save a file too, if you need one.</p>':`<button class="pri wide send" data-d="send" data-id="${esc(plan.id)}">${sendName}</button>`}
   ${left?`<p class="warn">${left} ${left===1?'wall is':'walls are'} not measured yet. Those lengths are marked with ~ in the files.</p>`:''}
-  <ul class="list">${[['dwg','DWG drawing','AutoCAD 2000 and newer'],['dxf','DXF drawing','SketchUp and other CAD'],['pdf','PDF drawing','To scale, for printing'],['png','Plan picture','PNG, for sharing'],['shot3','3D picture','PNG of the 3D view'],['json','Backup file','Opens in Plan Maker']].map(([k,a,b])=>`<li><button class="item" data-d="${k}"><span>${a}</span><span>${b}</span></button></li>`).join('')}</ul>`);
+  <ul class="list">${[['dwg','DWG drawing','AutoCAD 2000 and newer'],['dxf','DXF drawing','SketchUp and other CAD'],['pdf','PDF drawing','To scale, for printing'],['png','Plan picture','PNG, for sharing'],['shot3','3D picture','PNG of the 3D view'],['json','Backup file','Opens in Space Trace']].map(([k,a,b])=>`<li><button class="item" data-d="${k}"><span>${a}</span><span>${b}</span></button></li>`).join('')}</ul>`);
 }
 async function give(data,ext,type,from=plan){
   const name=(from.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g,' ').trim()||'plan')+'.'+ext,file=new File([data],name,{type});
@@ -1145,7 +1145,7 @@ dlg.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='cform'){c
 $('#file').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const p=G.clean(JSON.parse(await f.text()));p.id=G.uid();p.name=freeName(p.name);plans=plans.filter(x=>!x.temp);plans.push(p);dlg.close();openPlan(p);toast(p.name+' opened.')}
-  catch(err){dlg.close();toast('That file could not be opened. Choose a Plan Maker backup file, ending in .json.')}
+  catch(err){dlg.close();toast('That file could not be opened. Choose a Space Trace backup file, ending in .json.')}
 });
 
 // ---- Laser ----
@@ -1153,14 +1153,15 @@ async function stayAwake(){                             // the screen must not s
   try{if(link==='on'&&!awake&&document.visibilityState==='visible'){awake=await navigator.wakeLock?.request('screen');awake?.addEventListener('release',()=>{awake=null})}else if(link==='off'&&awake)awake.release()}catch(e){console.warn(e)}
 }
 document.addEventListener('visibilitychange',stayAwake);
-const finder=new PM.ble.RangeFinder((s,msg)=>{
+const finder=new PM.ble.RangeFinder((s,msg,o)=>{
+  if(s==='connecting'||s==='on'&&o?.fresh){if(!dlg.open)PM.card.show(s,finder.name);else if(s==='on')toast(finder.name+' connected.')}else if(s==='off')PM.card.show('fail');
   link=s;stayAwake();const b=$('#link'),t={off:'Connect laser',connecting:'Connecting',on:'Laser connected',lost:'Reconnecting'}[s];
   b.dataset.state=s;b.lastElementChild.textContent=t;b.setAttribute('aria-label',t);b.title=t;
   if(msg)toast(msg);if(!typing&&!ges)render();
 },onReading);
 function linkDialog(){
-  if(link==='on'||link==='lost')show(`<div class="head"><h2>Laser connected</h2><button class="link" data-d="close">Close</button></div><p>Select a wall, then press the button on the range finder. The wall takes that length and the next wall is selected.</p><p>Area mode adds a whole rectangle room from its two readings. Volume mode adds the ceiling height too.</p>${readings.length?`<h3>Last readings</h3><ul class="list">${readings.slice(0,8).map((x,i)=>`<li><div class="item"><span>${x.mode===1?x.v.toFixed(1)+'°':x.mode===3||x.mode===4?'Area or volume':fmt(x.v)}</span><span>${new Date(x.t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span></div>${[1,3,4].includes(x.mode)?'':`<button class="link" data-d="usereading" data-i="${i}">Use</button>`}</li>`).join('')}</ul>`:''}<button data-d="off">Disconnect</button>`);
-  else if(!finder.supported)show(`<div class="head"><h2>Bluetooth is not available here</h2><button class="link" data-d="close">Close</button></div><p>Open Plan Maker in Google Chrome on an Android phone, Android tablet, Mac or Windows computer. Safari, iPhone and iPad browsers cannot connect to the laser.</p><p>You can still draw here and type the lengths.</p>`);
+  if(link==='on'||link==='lost')show(`<div class="head"><h2>Laser connected</h2><button class="link" data-d="close">Close</button></div><p>Select a wall, then press the button on the range finder. The wall takes that length and the next wall is selected.</p><p>Area mode adds a whole rectangle room from its two readings. Volume mode adds the ceiling height too.</p>${readings.length?`<h3>Last readings</h3><ul class="list">${readings.slice(0,8).map((x,i)=>`<li><div class="item"><span>${x.mode===1?x.v.toFixed(1)+'°':x.mode===3||x.mode===4?'Area or volume':fmt(x.v)}</span><span>${new Date(x.t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span></div>${[1,3,4].includes(x.mode)?'':`<button class="link" data-d="usereading" data-i="${i}">Use</button>`}</li>`).join('')}</ul>`:''}<p class="note">${finder.native||globalThis.STshell?'This range finder connects by itself when you turn it on. Disconnect stops that.':''}</p><button data-d="off">Disconnect</button>`);
+  else if(!finder.supported)show(`<div class="head"><h2>Bluetooth is not available here</h2><button class="link" data-d="close">Close</button></div><p>Open Space Trace in Google Chrome on an Android phone, Android tablet, Mac or Windows computer. Safari, iPhone and iPad browsers cannot connect to the laser.</p><p>You can still draw here and type the lengths.</p>`);
   else show(`<div class="head"><h2>Connect the laser</h2><button class="link" data-d="close">Close</button></div><p>Turn on the range finder and its Bluetooth, and close the FNIRSI app.</p><div class="row"><button class="pri" data-d="search">Find range finder</button><button data-d="all">Show all devices</button></div>`);
 }
 $('#link').onclick=linkDialog;small.addEventListener('change',render);tiny.addEventListener('change',render);$('#plans').onclick=openHome;$('#export').onclick=()=>exportDialog();
@@ -1184,5 +1185,10 @@ const DO={new:()=>{openHome();newDialog()},code:()=>{openHome();codeDialog()},fi
   undo:()=>inText()?document.execCommand('undo'):atHome()||dlg.open||step(undo,redo),redo:()=>inText()?document.execCommand('redo'):atHome()||dlg.open||step(redo,undo)};
 const run=n=>{if(!Object.hasOwn(DO,n)||held)return false;if(dlg.open&&!/do$/.test(n))dlg.close();DO[n]();return true};
 {const q=new URLSearchParams(location.search).get('do');if(q){history.replaceState(null,'',location.pathname);if(q==='new'||q==='code')run(q)}}
-PM.app={do:run,onReading,toScreen:S,put:(k,p)=>{const[w,l]=G.PIECES[k],i={type:'furniture',piece:k,p,w,l,rot:0};againstWall(i,.45);greet(i);put(i)},open:(type,style,p)=>{const w=wallAt(p,.5);putOpening(w.h,w.w,type,w.s,style)},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
+// The keyboard of a phone covers the page instead of shrinking it: give the drawing and the boxes only the space that is left.
+{const v=visualViewport,tall={};let keys=false,was=null;const fitKeys=()=>{const e=document.activeElement,full=tall[innerWidth]=Math.max(tall[innerWidth]||0,innerHeight),k=full-v.height>120&&v.scale<1.05&&/^(INPUT|TEXTAREA|SELECT)$/.test(e?.tagName);if(!k&&!keys)return;if(k&&!keys)was={...cam};keys=k;document.body.toggleAttribute('data-keys',k);document.body.style.height=k?v.height+'px':'';document.body.style.setProperty('--seen',v.height+'px');if(k){scrollTo(0,0);e.scrollIntoView({block:e.closest('#panel')?'center':'nearest'})}else if(was){const c=was;was=null;setTimeout(()=>{cam=c;keepVisible();redraw()},80)}};fitKeys();v?.addEventListener('resize',fitKeys);v?.addEventListener('scroll',()=>{if(keys)scrollTo(0,0)});document.addEventListener('focusin',()=>{if(keys)setTimeout(fitKeys,60)})}
+setTimeout(()=>finder.auto(),600);
+// The back button of an Android device: close what is on top, then go to the projects. false: nothing left to close.
+const back=()=>{if(dlg.open)dlg.close();else if(PM.card.up)PM.card.hide();else if(atHome())return false;else if(lib)closeLib();else if(draft||tool!=='Select')ACTIONS.cancel();else if(sel)select(null);else if(mode==='3d')setMode('2d');else openHome();return true};
+PM.app={back,get finder(){return finder},do:run,onReading,toScreen:S,put:(k,p)=>{const[w,l]=G.PIECES[k],i={type:'furniture',piece:k,p,w,l,rot:0};againstWall(i,.45);greet(i);put(i)},open:(type,style,p)=>{const w=wallAt(p,.5);putOpening(w.h,w.w,type,w.s,style)},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
 })(globalThis.PM=globalThis.PM||{});

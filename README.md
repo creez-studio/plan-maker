@@ -1,4 +1,4 @@
-# Plan Maker
+# Space Trace
 
 Draw floor plans and set each wall with a Bluetooth laser range finder (FNIRSI IR40).
 Live at https://plan.teamfourfolds.work
