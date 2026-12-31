@@ -250,7 +250,7 @@ class View{
     return{...b,V:mat(b.r,b.u,b.e,c,2*k/W,2*k/H,D),D:D*2};
   }
   render(){
-    const gl=this.gl,cam=this.camera(),x=this.shade||this.mesh.box,R=hyp(x[3]-x[0],x[4]-x[1],x[5]-x[2])/2+1.5,L=mat(SUN.r,SUN.u,SUN.e,this.shade?[(x[0]+x[3])/2,(x[1]+x[4])/2,(x[2]+x[5])/2]:this.mid,1/R,1/R,R*3),B=this.b,draw=(b,m=gl.TRIANGLES)=>{if(b.count){gl.bindVertexArray(b.v);gl.drawArrays(m,0,b.count)}},use=p=>{gl.useProgram(p.id);return p.u};let u;
+    const gl=this.gl,cam=this.camera(),x=this.mesh.box,R=hyp(x[3]-x[0],x[4]-x[1],x[5]-x[2])/2+1.5,L=mat(SUN.r,SUN.u,SUN.e,this.mid,1/R,1/R,R*3),B=this.b,draw=(b,m=gl.TRIANGLES)=>{if(b.count){gl.bindVertexArray(b.v);gl.drawArrays(m,0,b.count)}},use=p=>{gl.useProgram(p.id);return p.u};let u;
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.sh.f);gl.viewport(0,0,2048,2048);gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,2);u=use(this.p.shadow);gl.uniformMatrix4fv(u.uL,false,L);draw(B.solid);gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb.f);gl.viewport(0,0,this.fb.W,this.fb.H);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);gl.clearBufferfv(gl.COLOR,0,[.955,.955,.95,1]);gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]);gl.clearBufferfv(gl.DEPTH,0,[1]);
@@ -271,33 +271,56 @@ class View{
     gl.bindVertexArray(B.line.v);gl.drawArrays(gl.TRIANGLES,0,3);gl.activeTexture(gl.TEXTURE0);
   }
   pick(x,y){                                            // the object under a point, in screen pixels
-    const gl=this.gl,p=new Uint8Array(4);gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb.f);gl.readBuffer(gl.COLOR_ATTACHMENT1);gl.readPixels(Math.round(x*this.scale),this.fb.H-1-Math.round(y*this.scale),1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);gl.bindFramebuffer(gl.FRAMEBUFFER,null);return this.mesh.refs[p[2]+p[3]*256]||null;
+    if(!this.fb)return null;const gl=this.gl,p=new Uint8Array(4);gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb.f);gl.readBuffer(gl.COLOR_ATTACHMENT1);gl.readPixels(Math.round(x*this.scale),this.fb.H-1-Math.round(y*this.scale),1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);gl.bindFramebuffer(gl.FRAMEBUFFER,null);return this.mesh.refs[p[2]+p[3]*256]||null;
+  }
+  middle(b){return this.mid.map((m,i)=>m+b.r[i]*this.pan[0]+b.u[i]*this.pan[1])}
+  floor(x,y){                                           // screen pixels to a place on the floor, in plan coordinates
+    const b=this.camera(),c=this.middle(b),p=(x-this.c.width/this.scale/2)/this.k,q=(this.c.height/this.scale/2-y)/this.k,f=c.map((v,i)=>v+b.r[i]*p+b.u[i]*q),t=-f[2]/b.e[2];return[f[0]+b.e[0]*t,-(f[1]+b.e[1]*t)];
+  }
+  screen(x,y,z){                                        // and back
+    const b=this.camera(),c=this.middle(b),d=[x-c[0],-y-c[1],z-c[2]],dot=u=>d[0]*u[0]+d[1]*u[1]+d[2]*u[2];return[this.c.width/this.scale/2+dot(b.r)*this.k,this.c.height/this.scale/2-dot(b.u)*this.k];
+  }
+  face(x,y,z,size,yaw,pitch=.72){                       // stands the camera in front of one piece
+    this.yaw=yaw;this.pitch=pitch;this.zoom=1;this.pan=[0,0];const b=this.camera(),d=[x-this.mid[0],-y-this.mid[1],z-this.mid[2]],dot=u=>d[0]*u[0]+d[1]*u[1]+d[2]*u[2];
+    this.zoom=Math.max(.3,Math.min(12,Math.min(this.c.width,this.c.height)/this.scale/(size*2.6)/this.k));this.pan=[dot(b.r),dot(b.u)];
   }
   choose(same){this.sel=Math.max(0,this.mesh.refs.findIndex(r=>r&&same(r)))}
 }
 
 // ---- Thumbnails, made once each ----
-let small=null;const made=new Map();
+let small=null,held='';const made=new Map();
+function studio(){
+  if(small?.gl.isContextLost())small=null;
+  if(!small){small=new View(document.createElement('canvas'));small.weight=.8;held=''}
+  return small;
+}
+const CARS=/^(Car|Hatch|SUV|Van|Motorbike|Bicycle)$/;
+// One piece, door, window or ready room standing alone, and the direction its front faces.
+function model(key,kind){
+  if(kind==='room'){const n=build(PM.layout.sample(key));n.ground=BASE;return{m:n,front:0,pitch:.8,side:-.62}}
+  const m=new Mesh();m.ground=0;
+  if(kind==='furniture'){
+    const d=PM.lib.ITEMS.get(key);m.parts(PM.lib.solids({piece:key,w:d.w,l:d.l}),P,0,0);for(const b of m.bills){const w=b.person?.42:b.w/2;m.box=[Math.min(m.box[0],b.x-w),Math.min(m.box[1],b.y-.3),0,Math.max(m.box[3],b.x+w),Math.max(m.box[4],b.y+.3),Math.max(m.box[5],b.z+(b.real||b.h))]}
+    const car=CARS.test(key);return{m,front:car?Math.PI:0,pitch:.5,side:car?2.55:.6};
+  }
+  const T=kind==='door'?PM.lib.DOORS:PM.lib.WINDOWS,d=T[key],o={type:kind,style:key,width:d.w,height:d.h||2.1,outward:kind==='door'},t=.15,s=d.sill||0,z=Math.max(2.5,s+o.height+.35),e=key==='pocket'||key==='barn'?d.w:.4,w=(a,b,z0,z1)=>m.prism([[a,0],[b,0],[b,t],[a,t]].map(P),z0,z1,{part:1});   // a short piece of wall around the opening
+  w(-e,0,0,z);w(d.w,d.w+.4,0,z);w(0,d.w,s+o.height,z);if(s)w(0,d.w,0,s);m.parts(PM.lib.openParts(o,t),P,s,0);return{m,front:0,pitch:.5,side:key==='bay'?.55:-.5};
+}
 function thumb(key,kind='furniture',px=160){
   const id=kind+key+px;if(made.has(id))return made.get(id);
   try{
-    if(!small){small=new View(document.createElement('canvas'));small.weight=.8}
-    const m=new Mesh();m.ground=0;
-    if(kind==='room'){const n=build(PM.layout.sample(key));n.ground=BASE;small.yaw=-.62;small.pitch=.8;small.size(px,px,2);small.load(n,{land:false});small.zoom=1.12;small.render();small.zoom=1;const u=small.c.toDataURL('image/png');made.set(id,u);return u}
-    if(kind==='furniture'){const d=PM.lib.ITEMS.get(key);m.parts(PM.lib.solids({piece:key,w:d.w,l:d.l}),P,0,0);for(const b of m.bills){const w=b.person?.42:b.w/2;m.box=[Math.min(m.box[0],b.x-w),Math.min(m.box[1],b.y-.3),0,Math.max(m.box[3],b.x+w),Math.max(m.box[4],b.y+.3),Math.max(m.box[5],b.z+(b.real||b.h))]}small.yaw=/^(Car|Hatch|SUV|Van|Motorbike|Bicycle)$/.test(key)?2.55:.6}
-    else{                                               // a short piece of wall around the opening
-      const T=kind==='door'?PM.lib.DOORS:PM.lib.WINDOWS,d=T[key],o={type:kind,style:key,width:d.w,height:d.h||2.1,outward:kind==='door'},t=.15,s=d.sill||0,z=Math.max(2.5,s+o.height+.35),e=key==='pocket'||key==='barn'?d.w:.4,w=(a,b,z0,z1)=>m.prism([[a,0],[b,0],[b,t],[a,t]].map(P),z0,z1,{part:1});
-      w(-e,0,0,z);w(d.w,d.w+.4,0,z);w(0,d.w,s+o.height,z);if(s)w(0,d.w,0,s);m.parts(PM.lib.openParts(o,t),P,s,0);small.yaw=-.5;
-      if(key==='bay')small.yaw=.55;
-    }
-    small.pitch=.5;small.size(px,px,2);small.load(m,{land:false});small.render();const url=small.c.toDataURL('image/png');made.set(id,url);return url;
+    const v=studio(),d=model(key,kind);held='';v.yaw=d.side;v.pitch=d.pitch;v.zoom=kind==='room'?1.12:1;v.size(px,px,2);v.load(d.m,{land:false});v.render();v.zoom=1;
+    const url=v.c.toDataURL('image/png');if(v.gl.isContextLost()){small=null;return''}made.set(id,url);return url;
   }catch(e){console.warn(e);made.set(id,'');return''}
 }
-// The plan as it is, seen close up around an area, with one object marked.
-function closeUp(plan,b,w,h,same,yaw=-.62){
-  if(!small){small=new View(document.createElement('canvas'));small.weight=.8}
-  const q={...plan,view3:{roof:'open',cut:true,trees:false,people:true,quiet:true}},m=build(q),keep=m.box;small.size(w,h,2);m.box=[b[0],-b[3],0,b[2],-b[1],1.1];small.load({...m,refs:m.refs,box:m.box,v:m.v,g:m.g,bills:m.bills,gap:m.gap},{land:false});small.yaw=yaw;small.pitch=.72;small.choose(same);
-  small.shade=keep;small.render();small.shade=null;small.sel=0;return small.c.toDataURL('image/png');
+// The large preview: turn is measured from the front of the piece.
+function spin(canvas,key,kind,turn,pitch,zoom=1){
+  const b=canvas.getBoundingClientRect(),w=Math.round(b.width),h=Math.round(b.height);if(w<20||h<20)return true;
+  try{
+    const v=studio(),d=model.last?.id===kind+key?model.last:(model.last={id:kind+key,...model(key,kind)}),z=2;
+    v.size(w,h,z);if(held!==kind+key){v.load(d.m,{land:false});held=kind+key}v.yaw=d.front+turn;v.pitch=pitch;v.zoom=zoom;v.render();v.zoom=1;
+    canvas.width=v.c.width;canvas.height=v.c.height;canvas.getContext('2d').drawImage(v.c,0,0);return!v.gl.isContextLost();
+  }catch(e){console.warn(e);return false}
 }
-PM.view3={View,build,thumb,closeUp,basis};
+PM.view3={View,build,thumb,spin,basis};
 })(globalThis.PM=globalThis.PM||{});

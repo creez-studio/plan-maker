@@ -1,5 +1,5 @@
 // Works offline on site: newest files when there is a connection, saved copies when there is not.
-const C='plan-maker-7',F=['./','index.html','style.css','library.js','geometry.js','people.js','view3d.js','layout.js','draw.js','calc.js','export.js','bluetooth.js','app.js','icon.svg','manifest.webmanifest'];
+const C='plan-maker-8',F=['./','index.html','style.css','library.js','geometry.js','people.js','view3d.js','layout.js','draw.js','calc.js','export.js','bluetooth.js','app.js','icon.svg','manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('plan-maker-')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Plan Maker</title><meta name="theme-color" content="#ffffff">
-<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css?v=7">
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css?v=8">
 </head><body>
 <header>
   <button id="plans" aria-haspopup="dialog"><span id="planname"></span></button>
@@ -19,6 +19,7 @@
     <div id="zoom"><button id="go3" aria-pressed="false" aria-label="Show the 3D view">3D</button><button id="zin" class="icon" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="zout" class="icon" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button id="fit" class="icon" aria-label="Fit plan to screen" title="Fit plan to screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></div>
     <button id="check" data-a="check" hidden></button>
     <div id="opts"></div>
+    <div id="acts" class="acts" role="toolbar" aria-label="Selected piece" hidden></div>
     <div id="toast" role="status"></div>
   </section>
   <section id="space" aria-label="3D view">
@@ -26,10 +27,12 @@
     <p id="none3">Draw a room and the building appears here.</p>
     <div id="top3"><button id="wide3" class="icon" aria-label="Make the 3D view larger or smaller" title="Larger or smaller"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button><button id="shut3" class="icon" aria-label="Close the 3D view" title="Close the 3D view"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div id="bar3"></div>
+    <div id="acts3" class="acts" role="toolbar" aria-label="Selected piece" hidden></div>
   </section>
+  <aside id="lib" aria-label="Library" hidden></aside>
   <aside id="panel" aria-label="Details"></aside>
 </main>
 <dialog id="dlg"></dialog>
 <input id="file" type="file" accept=".json,application/json" hidden>
-<script src="library.js?v=7"></script><script src="geometry.js?v=7"></script><script src="draw.js?v=7"></script><script src="layout.js?v=7"></script><script src="people.js?v=7"></script><script src="view3d.js?v=7"></script><script src="calc.js?v=7"></script><script src="export.js?v=7"></script><script src="bluetooth.js?v=7"></script><script src="app.js?v=7"></script>
+<script src="library.js?v=8"></script><script src="geometry.js?v=8"></script><script src="draw.js?v=8"></script><script src="layout.js?v=8"></script><script src="people.js?v=8"></script><script src="view3d.js?v=8"></script><script src="calc.js?v=8"></script><script src="export.js?v=8"></script><script src="bluetooth.js?v=8"></script><script src="app.js?v=8"></script>
 </body></html>

@@ -9,7 +9,8 @@ const small=matchMedia('(max-width:820px)'),tiny=matchMedia('(max-width:599px)')
 // ---- State ----
 let plans=[],plan,sel=null,field=null,tool='Select',draft=null,typing=false,pick=null,link='off';
 let cam={x:0,y:0,k:60},undo=[],redo=[],shot=null,shotTimer=0,sized=false,chip={},focusText=false,bad=[],again=false,mark=null,calc=null,readings=[],awake=null,lib=null,space=null,mode='2d';
-const pickd={Door:'single',Window:'casement2',Furniture:'Sofa3',People:'Person',Room:'bedroom'};const isFurn=()=>tool==='Furniture'||tool==='People';let quick=false;   // the type that will be placed next
+const pickd={Door:'single',Window:'casement2',Furniture:'Sofa3',People:'Person',Room:'bedroom'};   // the type that will be placed next
+let held=null,space1=null;                              // a piece being dragged out of the library, a piece waiting for its space
 const S=p=>[(p[0]-cam.x)*cam.k,(p[1]-cam.y)*cam.k],W=(x,y)=>[x/cam.k+cam.x,y/cam.k+cam.y];
 const room=()=>sel&&plan.rooms.find(r=>r.id===sel.room);
 const item=()=>sel&&plan.items.find(i=>i.id===sel.item);
@@ -48,15 +49,16 @@ function step(from,to){
   if(!exists())select(null,true);learn();
   draft=null;pick=null;typing=false;save();render();
 }
-function openPlan(p){plan=p;learn();undo=[];redo=[];sel=field=draft=pick=null;typing=false;setTool('Select');save();fit()}
+function openPlan(p){if(lib)closeLib(true);space1=null;plan=p;learn();undo=[];redo=[];sel=field=draft=pick=null;typing=false;setTool('Select');save();fit()}
 
 function select(s,quiet){
+  if(lib?.done&&JSON.stringify(s)!==lib.sel)closeLib(true);
   sel=s;typing=false;pick=null;const i=s?.kind==='item'?item():null;
   field=!s?null:s.kind==='wall'?'len':s.kind==='room'?'height':s.kind==='diag'?'diag':s.kind==='opening'?'before':i&&(i.type==='wall'||i.type==='line')?'ilen':i&&G.isBox(i)?'iw':null;
   if(s?.kind!=='wall')again=false;
   if(!quiet)render();
 }
-function setTool(t){mark=null;tool=t;draft=null;pick=null;if(t!=='Select')select(null,true);render()}
+function setTool(t){mark=null;space1=null;if(t!=='Select'&&lib)closeLib(true);tool=t;draft=null;pick=null;if(t!=='Select')select(null,true);render()}
 
 // ---- Tools ----
 const TOOLS={
@@ -73,21 +75,21 @@ const TOOLS={
   Text:{d:'M5 6H19M12 6V19',tip:'Tap to place',chips:()=>['Note','Level']},
   Column:{d:'M8 8H16V16H8zM9 15L15 9',tip:'Tap to place',chips:()=>[.23,.3,.45].map(fmt)},
   Stairs:{d:'M4 6H20V18H4zM8 6V18M12 6V18M16 6V18',tip:'Tap to place'},
-  Furniture:{d:'M5 11V6H19V11M3 11H7V15H17V11H21V19H3z',tip:()=>quick?'Tap to place':'Drag over the space, or tap a spot'},
-  People:{d:'M12 3.5a2 2 0 1 0 .01 0M12 9C9 9 8.5 11 8.5 15H10.5V21H13.5V15H15.5C15.5 11 15 9 12 9',tip:()=>quick?'Tap to place':'Tap where the person stands'},
+  Furniture:{d:'M5 11V6H19V11M3 11H7V15H17V11H21V19H3z'},
+  People:{d:'M12 3.5a2 2 0 1 0 .01 0M12 9C9 9 8.5 11 8.5 15H10.5V21H13.5V15H15.5C15.5 11 15 9 12 9'},
   Offset:{d:'M4 17V7H14M9 20V12H20',tip:'Tap beside a line, on the side for the copy',chips:()=>[.1,.23,.5,1].map(fmt)},
   Explode:{d:'M4 12H9M15 12H20M9 9V15M15 9V15M12 4V6M12 18V20M7 5L8.5 6.5M17 5L15.5 6.5',tip:'Tap a joint or a shared wall to detach it'},
   Trim:{d:'M4 12H10M14 12H20M12 4V20',tip:'Tap the piece of line to remove'},
 };
 const TYPES={Door:PM.lib.DOORS,Window:PM.lib.WINDOWS};
-const isTwo=()=>TOOLS[tool].two||(tool==='Centre line'&&chip[tool]===1),ch=()=>chip[tool]||0;
-const RAIL=['Select','Wall','Door','Window'],EXTRA=['Room','Line','Centre line','Dimension','Grid','Section','Text'];
+const isTwo=()=>TOOLS[tool].two||(tool==='Centre line'&&chip[tool]===1),ch=(t=tool)=>chip[t]||0;
+const RAIL=['Select','Wall','Door','Window','Furniture'],EXTRA=['Room','Line','Centre line','Dimension','Grid','Section','Text'];
 const GROUPS=[['Build',['Wall','Room','Door','Window','Column','Stairs','Furniture','People']],['Lines',['Line','Centre line','Offset','Trim','Explode']],['Annotate',['Dimension','Grid','Section','Text']]];
 const icon=t=>`<svg viewBox="0 0 24 24" aria-hidden="true">${t.d?`<path d="${t.d}"/>`:''}${t.b?`<path class="b" d="${t.b}"/>`:''}</svg>`;
-const toolBtn=(n,extra)=>`<button class="tool ${extra?'extra':''}" data-a="tool" data-t="${n}" aria-pressed="${tool===n}">${icon(TOOLS[n])}${n}</button>`;
+const toolBtn=(n,extra)=>`<button class="tool ${extra?'extra':''}" data-a="tool" data-t="${n}" aria-pressed="${lib&&!lib.done?n===(lib.kind==='people'?'People':'Furniture'):tool===n}">${icon(TOOLS[n])}${n}</button>`;
 function rail(){
   const order=['Select','Wall','Room','Door','Window','Furniture',...EXTRA.slice(1)],shown=tiny.matches?RAIL:order;
-  $('#rail').innerHTML=order.map(n=>toolBtn(n,!RAIL.includes(n))).join('')+`<button class="tool" data-a="more" aria-pressed="${!shown.includes(tool)}">${icon({b:'M3.5 12H6.5M10.5 12H13.5M17.5 12H20.5'})}More</button>`;
+  $('#rail').innerHTML=order.map(n=>toolBtn(n,!RAIL.includes(n))).join('')+`<button class="tool" data-a="more" aria-pressed="${!shown.includes(tool)||lib?.kind==='people'&&!lib.done}">${icon({b:'M3.5 12H6.5M10.5 12H13.5M17.5 12H20.5'})}More</button>`;
 }
 function add(i,keep){
   const o={id:G.uid(),...i};edit(()=>{plan.items.push(o);if(keep!==false)select({kind:'item',item:o.id},true)});return o;
@@ -101,8 +103,8 @@ function twoPoint(a,b){
   else{const n=plan.items.filter(i=>i.type==='section').length;add({type:'section',a,b,label:String.fromCharCode(65+n%26),flip:false})}
 }
 // The wall under a point: a room wall or a free wall.
-function wallAt(p){
-  let best=null,bd=Math.max(26/cam.k,.12);
+function wallAt(p,reach=Math.max(26/cam.k,.12)){
+  let best=null,bd=reach;
   for(const h of G.hosts(plan))for(let w=0;w<(h.pts?h.pts.length:1);w++){
     const e=G.hostEdge(h,{wall:w}),t=G.hostThick(h,plan,{wall:w})/2,q=c=>[c[0]+e.out[0]*t,c[1]+e.out[1]*t],d=G.segDist(p,q(e.a),q(e.b));
     if(d<bd){bd=d;best={h,w,e,t,s:(p[0]-e.a[0])*e.u[0]+(p[1]-e.a[1])*e.u[1]}}
@@ -156,20 +158,20 @@ function visitor(id){
 }
 let tapped={t:0};
 const twice=h=>{const now=Date.now(),id=h?.kind==='item'?h.item:null,yes=id&&tapped.id===id&&now-tapped.t<420;tapped=yes?{t:0}:{t:now,id};return yes};
+const placedOne=()=>{mark=null;tool='Select';render()};       // one tap places one thing, so a stray tap never adds another
 function placeAt(p){
   mark=null;
   if(tool==='Door'||tool==='Window'){
     const w=wallAt(p);if(!w){toast('Tap on a wall to place it.');return}
-    putOpening(w.h,w.w,tool.toLowerCase(),w.s);
+    putOpening(w.h,w.w,tool.toLowerCase(),w.s);placedOne();
   }else if(tool==='Centre line'){
     const w=wallAt(p);if(!w){toast('Tap on a wall to run a centre line through it.');return}
     centreLine(w.h,w.w);
   }else if(tool==='Grid'){
     const ax=ch()===1?'h':'v',k=ax==='v'?0:1,near=G.gridFromWalls(plan).filter(g=>g.axis===ax&&Math.abs(g.at-p[k])<18/cam.k)[0];add({type:'grid',axis:ax,at:near?near.at:p[k]});
-  }else if(tool==='Text'){focusText=true;add({type:'text',p,s:ch()?'+0.00':'Note',level:!!ch()})}
-  else if(tool==='Column'){const w=[.23,.3,.45][ch()];add({type:'column',p:snap(p),w,l:w,rot:0})}
-  else if(tool==='Stairs')add({type:'stairs',p,w:1,l:3,rot:0,steps:12});
-  else if(isFurn()){const n=pickd[tool],[w,l]=G.PIECES[n],i={type:'furniture',piece:n,p,w,l,rot:0};againstWall(i,.45);greet(i);own(plan.items.find(x=>x.lay&&x.lay===plan.rooms.find(r=>G.inside(p,r.pts))?.id));add(i)}
+  }else if(tool==='Text'){focusText=true;tool='Select';add({type:'text',p,s:ch('Text')?'+0.00':'Note',level:!!ch('Text')})}
+  else if(tool==='Column'){const w=[.23,.3,.45][ch()];add({type:'column',p:snap(p),w,l:w,rot:0});placedOne()}
+  else if(tool==='Stairs'){add({type:'stairs',p,w:1,l:3,rot:0,steps:12});placedOne()}
   else if(tool==='Offset'){
     const l=lineAt(p);if(!l){toast('Tap close to a line or wall.');return}
     const o=G.offset(l.i||{type:'line',style:'thin',a:l.a,b:l.b},p,[.1,.23,.5,1][ch()]);delete o.id;add(o);
@@ -235,7 +237,7 @@ function onReading({mode,parts,result}){
   if(navigator.userActivation?.hasBeenActive!==false)navigator.vibrate?.(30);
   readings.unshift({t:Date.now(),mode,v:result});readings.length=Math.min(readings.length,30);
   if(dlg.open&&calc){calcReading(mode,result);return}
-  if(dlg.open||draft){toast(fmt(result)+' received. Finish this step first, then measure again.');return}
+  if(dlg.open||draft||held){toast(fmt(result)+' received. Finish this step first, then measure again.');return}
   if(mode===1){toast(`Angle ${result.toFixed(1)}° received. Open Site calculator to use an angle.`);return}
   if(mode===3||mode===4){                              // area and volume carry the separate readings
     const[a,b,h]=parts;if(!(a>0&&b>0))return;
@@ -245,7 +247,7 @@ function onReading({mode,parts,result}){
     if(mode===4&&h>0)r.height=h;
     tool='Select';select({kind:'room',room:r.id},true);commit();fit();toast(`${r.name} added: ${fmt(a)} by ${fmt(b)}`);return;
   }
-  if(!sel||!field){toast(fmt(result)+' received. Select a wall to use it.');return}
+  if(!sel||!field||!exists()){toast(fmt(result)+' received. Select a wall to use it.');return}
   setValue(result);
 }
 
@@ -330,26 +332,27 @@ const ACTIONS={
   rotate:()=>edit(()=>{const i=item();own(i);i.rot=((i.rot||0)+90)%360}),turn:()=>edit(()=>{const i=item();own(i);i.rot=((i.rot||0)+15)%360}),
   flip:()=>edit(()=>{item().flip=!item().flip}),
   pickdiag:()=>{tool='Select';pick=[];field=null;render()},
-  tool:e=>{if(dlg.open)dlg.close();if(e.dataset.c)chip[e.dataset.t]=+e.dataset.c;quick=false;setTool(e.dataset.t)},
+  tool:e=>{const t=e.dataset.t;if(dlg.open)dlg.close();if(e.dataset.c)chip[t]=+e.dataset.c;if(t==='Furniture'||t==='People'){const k=t==='People'?'people':'furniture';if(lib&&!lib.done&&(lib.kind==='people')===(k==='people'))closeLib();else openLib(k);return}setTool(t)},
+  libclose:()=>closeLib(),details:()=>{closeLib()},copy:()=>copyItem(),front:()=>seeFront(),
   ready:()=>openLib('room'),furnish:()=>{const r=room();openLib('room',k=>edit(()=>{for(const i of plan.items)if(i.lay===r.id)i.lay=r.id;r.layout={type:k,v:0};if(/^Room \d+$/.test(r.name))r.name=PM.layout.TYPES[k][0]}),r.layout?.type)},
   nextlay:()=>{                                          // the next one that really looks different
     const r=room(),look=v=>{r.layout.v=v;PM.layout.apply(plan,r);return JSON.stringify(plan.items.filter(i=>i.lay===r.id).map(i=>[i.piece,Math.round(i.p[0]*5),Math.round(i.p[1]*5),i.rot]))},v0=r.layout.v;begin();const was=look(v0);let v=v0;
     for(let k=1;k<12;k++){v=(v0+k)%12;if(look(v)!==was)break}look(v);laid.set(r.id,layKey(r));commit();
   },nolay:()=>edit(()=>{const r=room();plan.items=plan.items.filter(i=>i.lay!==r.id);delete r.layout}),
-  units:()=>{const u=['cm','m','mm','ft'];edit(()=>{plan.unit=u[(u.indexOf(plan.unit)+1)%4]});toast({cm:'Centimetres',m:'Metres',mm:'Millimetres',ft:'Feet and inches'}[plan.unit])},
+  units:()=>{const u=['cm','m','mm','ft'];edit(()=>{plan.unit=u[(u.indexOf(plan.unit)+1)%4]});toast({cm:'Centimetres',m:'Metres',mm:'Millimetres',ft:'Feet and inches'}[plan.unit]);if(lib)libLook()},
   type3:e=>{pickd[tool]=e.dataset.k;render()},types:()=>openLib(tool.toLowerCase()),
   swap:()=>{const o=opening(),i=item();openLib(o?o.type:'furniture',k=>edit(()=>{
     if(o){const T=o.type==='door'?PM.lib.DOORS:PM.lib.WINDOWS,was=T[o.style],d=T[k];o.style=k;if(Math.abs(o.width-was.w)<.001){const c=o.pos+o.width/2;o.width=d.w;o.pos=c-d.w/2;G.forgetParts(plan,host(),o.wall||0)}if(Math.abs(o.height-(was.h||2.1))<.001)o.height=d.h||2.1;if(Math.abs(o.sill-(was.sill||0))<.001)o.sill=d.sill||0;G.fitOpening(host(),o)}
-    else{own(i);i.piece=k;delete i.tall;delete i.who;[i.w,i.l]=G.PIECES[k];againstWall(i,.3)}}),(o||i).style||i?.piece)},
+    else{own(i);i.piece=k;delete i.tall;const had=i.who;delete i.who;[i.w,i.l]=G.PIECES[k];againstWall(i,.3);if(had)greet(i)}}),(o||i).style||i?.piece)},
   mode3:()=>setMode(mode==='2d'?(small.matches?'3d':'both'):'2d'),more:()=>show(`<div class="head"><h2>Tools</h2><button class="link" data-d="close">Close</button></div><div class="row"><button data-d="calc">Site calculator</button><button data-d="check">Check plan</button></div>${GROUPS.map(([h,l])=>`<h3>${h}</h3><div class="grid4">${l.map(n=>toolBtn(n)).join('')}</div>`).join('')}`),
   chip:e=>{const i=+e.dataset.i;
     if(tool==='Grid'&&i===2){const g=G.gridFromWalls(plan);if(!g.length){toast('Draw a room first. The grid follows its walls.');return}edit(()=>{plan.items=plan.items.filter(x=>x.type!=='grid').concat(g)});setTool('Select');fit();return}
     chip[tool]=i;draft=null;render()},
-  cancel:()=>{if(draft){draft=null;render()}else{pick=null;setTool('Select')}},
+  cancel:()=>{if(space1){space1=null;draft=null;render()}else if(draft){draft=null;render()}else{pick=null;setTool('Select')}},
   back:()=>{draft.pts.pop();if(!draft.pts.length)draft=null;render()},
   finish:()=>finishRoom(draft.pts),
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&ACTIONS[b.dataset.a])ACTIONS[b.dataset.a](b)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&ACTIONS[b.dataset.a]&&!(b.closest('.acts')&&(!sel||!exists())))ACTIONS[b.dataset.a](b)});
 panel.addEventListener('change',e=>{
   const t=e.target,v=t.value.trim();
   if(t.dataset.show){edit(()=>{plan.show[t.dataset.show]=t.checked});return}
@@ -458,10 +461,18 @@ function drawView(){
   if(sel?.kind==='opening'&&opening())line(G.openingShape(host(),opening(),G.hostThick(host(),plan,opening())).rect,RED,2.5,[],true);
   if(sel?.kind==='item'&&i){
     if(G.isSeg(i)){const e=G.hostEdge({pts:[i.a,i.b]},{wall:0});if(i.type==='wall'||i.type==='line')beam(i.a,i.b,fmt(e.len),e.out);else{line([i.a,i.b],RED,2);dot(i.a);dot(i.b)}}
-    else if(G.isBox(i)){const b=G.boxPts(i);line(b,RED,2,[],true);b.forEach(p=>dot(p,6,'#fff',RED));if(ges?.g?.startsWith('size:'))pill(S(i.p),`${fmt(i.w)} × ${fmt(i.l)}`)}
+    else if(G.isBox(i)){const b=G.boxPts(i);line(b,RED,2,[],true);if(!held){b.forEach(p=>dot(p,Math.min(i.w,i.l)*cam.k<44?4:6,'#fff',RED));const[m,h]=spinAt(i);line([m,h],RED,1.5);const q=S(h);dot(h,12,'#fff',RED);c.strokeStyle=RED;c.lineWidth=2;c.beginPath();c.arc(...q,5.5,.6,5.4);c.stroke();c.beginPath();c.moveTo(q[0]+1.5,q[1]-6);c.lineTo(q[0]+5.5,q[1]-3.2);c.lineTo(q[0]+6,q[1]-8);c.stroke()}if(ges?.g==='spin')pill(S(i.p),Math.round(i.rot)+'°');if(ges?.g?.startsWith('size:'))pill(S(i.p),`${fmt(i.w)} × ${fmt(i.l)}`)}
     else if(i.type==='grid'){const f=D.gridFrame(plan),q=74/cam.k;line(i.axis==='v'?[[i.at,f[1]-q+12/cam.k],[i.at,f[3]+30/cam.k]]:[[f[0]-q+12/cam.k,i.at],[f[2]+30/cam.k,i.at]],RED,2)}
     else{const p=S(i.p);c.strokeStyle=RED;c.lineWidth=2;c.beginPath();c.arc(...p,16,0,7);c.stroke()}
   }
+  const moving=held?.item||(ges?.type==='move'&&ges.g==='item'||space3?.move?i:null);
+  if(moving&&G.isBox(moving)&&(moving.type!=='furniture'||!PM.lib.FOLK[moving.piece])){   // how far it stands from the walls around it
+    const R=plan.rooms.find(x=>G.inside(moving.p,x.pts)),b=G.boxPts(moving);
+    if(R)b.forEach((p,k)=>{const n=b[(k+1)%4],m=[(p[0]+n[0])/2,(p[1]+n[1])/2],l=Math.hypot(m[0]-moving.p[0],m[1]-moving.p[1])||1,u=[(m[0]-moving.p[0])/l,(m[1]-moving.p[1])/l],d=toWall(R.pts,m,u);if(d>.02&&d<60){const e=[m[0]+u[0]*d,m[1]+u[1]*d],s=S(m),q=S(e);line([m,e],RED,1,[4,4]);if(d*cam.k>30)pill([(s[0]+q[0])/2,(s[1]+q[1])/2],fmt(d))}});
+  }
+  if(held?.item)line(G.boxPts(held.item),RED,2,[],true);
+  if(held?.o)line(G.openingShape(held.h,held.o,G.hostThick(held.h,plan,held.o)).rect,RED,2.5,[],true);
+  acts();
   if(mark){                                             // square: joins a point, cross: lands on a wall
     const m=S(mark),q=8;c.strokeStyle=RED;c.lineWidth=2.5;c.beginPath();if(mark.kind==='end')c.rect(m[0]-q,m[1]-q,2*q,2*q);else{c.moveTo(m[0]-q,m[1]-q);c.lineTo(m[0]+q,m[1]+q);c.moveTo(m[0]+q,m[1]-q);c.lineTo(m[0]-q,m[1]+q)}c.stroke();
   }
@@ -475,12 +486,42 @@ function drawView(){
     if(!draft.rect){if(draft.next)line([draft.pts.at(-1),draft.next],'#000',2,[6,6]);draft.pts.forEach((p,k)=>dot(p,k?5:9,k===0&&draft.pts.length>2?RED:'#000'))}
   }
 }
+// Distance from a point to the walls of a room in one direction.
+function toWall(pts,p,u){let best=Infinity;pts.forEach((a,k)=>{const b=pts[(k+1)%pts.length],x=b[0]-a[0],y=b[1]-a[1],n=u[0]*y-u[1]*x;if(Math.abs(n)<1e-9)return;const t=((a[0]-p[0])*y-(a[1]-p[1])*x)/n,s=((a[0]-p[0])*u[1]-(a[1]-p[1])*u[0])/n;if(t>-1e-6&&s>=-1e-6&&s<=1+1e-6)best=Math.min(best,t)});return best}
+const spinAt=i=>{const t=(i.rot||0)*Math.PI/180,f=d=>[i.p[0]-Math.sin(t)*d,i.p[1]+Math.cos(t)*d];return[f(i.l/2),f(i.l/2+36/cam.k)]};
+// ---- Buttons that float beside the selected piece, in the plan and in 3D ----
+const ACT={rotate:['Turn','M19 12a7 7 0 1 1-2.5-5.4M17 3v4h-4'],copy:['Copy','M9 9H19V19H9zM15 9V5H5V15H9'],visit:['Person','M12 4a3 3 0 1 0 .01 0M6 20C6 14 8.5 12.5 12 12.5S18 14 18 20'],front:['Front','M4 12s3-5.5 8-5.5S20 12 20 12s-3 5.5-8 5.5S4 12 4 12zM12 9.5a2.5 2.5 0 1 0 .01 0'],swing:['Other side','M12 4V20M8 8 4 12l4 4M16 8l4 4-4 4'],details:['Size','M4 8V16M20 8V16M4 12H20M7 9 4 12l3 3M17 9l3 3-3 3'],delitem:['Delete','M5 7H19M10 7V4H14V7M7 7 8 20H16L17 7'],delopening:['Delete','M5 7H19M10 7V4H14V7M7 7 8 20H16L17 7']};
+function actsHTML(){
+  const i=item(),o=opening();let l=[];
+  if(sel?.kind==='opening'&&o)l=[...(o.type==='door'&&!/^slid|slide4|opening|garage/.test(o.style)?['swing']:[]),'details','delopening'];
+  else if(sel?.kind==='item'&&i)l=G.isBox(i)?['rotate','copy',...(i.type==='furniture'&&PM.lib.users(i).length?['visit']:[]),'front','details','delitem']:['delitem'];
+  if(!lib&&!small.matches)l=l.filter(k=>k!=='details');
+  return l.map(k=>`<button data-a="${k}" title="${ACT[k][0]}" class="${/^del/.test(k)?'del':''}" ${k==='visit'?`aria-pressed="${!!i.who}"`:''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ACT[k][1]}"/></svg><span>${ACT[k][0]}</span></button>`).join('');
+}
+function hang(el,q,w,h){                                // above the piece when there is room, otherwise below it
+  if(!q||!el.innerHTML){el.hidden=true;return}el.hidden=false;
+  const x0=Math.min(...q.map(p=>p[0])),x1=Math.max(...q.map(p=>p[0])),y0=Math.min(...q.map(p=>p[1])),y1=Math.max(...q.map(p=>p[1])),W=el.offsetWidth,H=el.offsetHeight;
+  if(x1<0||x0>w||y1<0||y0>h){el.hidden=true;return}
+  const y=y0-H-16>6?y0-H-16:y1+16+H<h-6?y1+16:Math.max(6,h-H-84),right=w-W-(w>W+76?64:6);el.style.transform=`translate(${Math.round(Math.max(6,Math.min(right,(x0+x1)/2-W/2)))}px,${Math.round(y)}px)`;
+}
+function acts(){
+  const a=$('#acts'),b=$('#acts3'),busy=ges?.type==='move'||held||draft||pick||space1||tool!=='Select'||space3?.move,html=busy?'':actsHTML();
+  for(const e of[a,b])if(e.dataset.h!==html){e.dataset.h=html;e.innerHTML=html}
+  if(!html){a.hidden=b.hidden=true;return}
+  const i=item(),o=opening();let q,z=.8;
+  if(o){const s=G.openingShape(host(),o,G.hostThick(host(),plan,o));q=s.rect;z=(o.sill||0)+(o.height||2.1)}else if(G.isBox(i)){q=G.boxPts(i);z=i.type==='furniture'?PM.lib.heightOf(i)*(i.tall||1):i.type==='column'?3:1.5}else if(G.isSeg(i))q=[i.a,i.b];else q=i.p?[i.p]:null;
+  const v=view.getBoundingClientRect();const in3=mode==='3d'||mode==='both'&&near3;for(const e of[a,b])e.classList.toggle('mini',mode==='both');if(!in3&&v.width)hang(a,i&&G.isBox(i)?[...q,spinAt(i)[1]].map(S):q?.map(S)||(i?.type==='grid'?[[v.width/2,80]]:null),v.width,v.height);else a.hidden=true;
+  if(in3&&space?.scale&&q){const t=$('#view3').getBoundingClientRect();hang(b,q.flatMap(p=>[space.screen(...p,0),space.screen(...p,Number.isFinite(z)?z:1)]),t.width,t.height)}else b.hidden=true;
+}
+let near3=false;                                        // was the 3D view the last one touched?
+let space3=null;                                        // the gesture in the 3D view
 let frame=0;const redraw=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;drawView()})};
 function options(){
   const cancel='<button data-a="cancel">Cancel</button>';
+  if(space1)return`<div><strong>Drag over the space for it</strong>${cancel}</div>`;
   if(pick)return`<div><strong>${pick.length?'Now tap the opposite corner':'Tap one corner of the diagonal'}</strong>${cancel}</div>`;
   if(tool==='Select')return'';
-  const t=TOOLS[tool],chips=t.types?[...new Set([...t.types,pickd[tool]])].map(k=>`<button data-a="type3" data-k="${k}" aria-pressed="${pickd[tool]===k}">${TYPES[tool][k].name.replace(/ door$|^Window, /,'').replace(/^./,x=>x.toUpperCase())}</button>`).join('')+'<button data-a="types">All types</button>':isFurn()?'':t.chips?t.chips().map((n,i)=>`<button data-a="chip" data-i="${i}" aria-pressed="${ch()===i}">${n}</button>`).join('')+(tool==='Room'?'<button data-a="ready">Ready rooms</button>':''):'';
+  const t=TOOLS[tool],chips=t.types?[...new Set([...t.types,pickd[tool]])].map(k=>`<button data-a="type3" data-k="${k}" aria-pressed="${pickd[tool]===k}">${TYPES[tool][k].name.replace(/ door$|^Window, /,'').replace(/^./,x=>x.toUpperCase())}</button>`).join('')+'<button data-a="types">All types</button>':t.chips?t.chips().map((n,i)=>`<button data-a="chip" data-i="${i}" aria-pressed="${ch()===i}">${n}</button>`).join('')+(tool==='Room'?'<button data-a="ready">Ready rooms</button>':''):'';
   let tip=typeof t.tip==='function'?t.tip():t.tip,extra='';
   if(tool==='Room'){
     if(ch()===3)tip='Drag the room to size';else if(ch()===2)tip='Draw around the room in one stroke';else if(!ch())tip='Drag the rough shape';
@@ -505,15 +546,15 @@ function draw3(){
   if(mode==='2d'||!space||f3)return;
   f3=requestAnimationFrame(()=>{
     f3=0;if(!space||mode==='2d')return;const b=$('#view3').getBoundingClientRect();if(b.width<10||b.height<10)return;
-    const key=JSON.stringify([plan.id,plan.wall,plan.rooms,plan.items,plan.view3,plan.show.furniture]);
-    if(key!==built){if(!built.startsWith('["'+plan.id)){space.pan=[0,0];space.zoom=1}built=key;space.load(PM.view3.build(plan))}
+    const key=JSON.stringify([plan.id,plan.wall,plan.rooms,plan.items,plan.view3,plan.show.furniture,!!lib]);
+    if(key!==built){if(!built.startsWith('["'+plan.id)){space.pan=[0,0];space.zoom=1}built=key;const keep=(held||space3?.move)&&space.mid&&{mid:space.mid,box:space.mesh.box};space.load(PM.view3.build(lib?{...plan,view3:{...plan.view3,cut:true}}:plan));if(keep){space.mid=keep.mid;space.mesh.box=keep.box}}
     space.choose(r=>sel&&(r.kind===sel.kind&&(r.room||'')===(sel.room||'')&&(r.item||'')===(sel.item||'')&&(r.id||'')===(sel.id||'')&&(r.i??-1)===(sel.i??-1)));
-    space.size(b.width,b.height,Math.min((devicePixelRatio||1)*1.3,2.4,Math.sqrt(5e6/(b.width*b.height))));space.render();
+    space.size(b.width,b.height,Math.min((devicePixelRatio||1)*1.3,2.4,Math.sqrt(5e6/(b.width*b.height))));space.render();acts();
     $('#none3').hidden=!!G.bounds(plan);
   });
 }
 function bar3(){
-  const v=plan.view3,b=(k,x,n)=>`<button data-v3="${k}" data-x="${x}" aria-pressed="${k==='roof'?v.roof===x&&!v.cut:!!v[k]}">${n}</button>`;
+  const v=plan.view3,b=(k,x,n)=>`<button data-v3="${k}" data-x="${x}" aria-pressed="${k==='roof'?v.roof===x&&!v.cut&&!lib:k==='cut'?v.cut||!!lib:!!v[k]}">${n}</button>`;
   $('#bar3').innerHTML=`<div>${b('roof','open','No roof')}${b('roof','flat','Flat')}${b('roof','slope','Sloped')}${b('roof','gable','Gable')}<i></i>${b('cut','','Cut open')}${b('trees','','Trees')}${b('people','','People')}<i></i><button data-v3="turn">Turn</button><button data-v3="shot">Save picture</button></div>`;
 }
 $('#bar3').addEventListener('click',e=>{
@@ -526,16 +567,16 @@ function picture3(){
   c.toBlob(x=>{space.sel=s;draw3();if(x)give(x,'png','image/png');else toast('The picture could not be made.')},'image/png');
 }
 function wire3(c){                                     // one finger turns, two fingers move and zoom, a tap selects
-  const pts=new Map();let g=null;const at=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+  const pts=new Map();let g=null;space3=null;const at=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
   const slide=(dx,dy)=>{space.pan[0]-=dx/space.k;space.pan[1]+=dy/space.k};
-  c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId);pts.set(e.pointerId,at(e));g={q:at(e),far:pts.size>1,pan:e.button>0||e.shiftKey}});
+  c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId);pts.set(e.pointerId,at(e));if(space3?.move){space3=null;commit()}g={q:at(e),far:pts.size>1,pan:e.button>0||e.shiftKey};const i=item();if(pts.size===1&&space&&sel?.kind==='item'&&G.isBox(i)&&(space.pick(...g.q)?.item===i.id||G.inside(space.floor(...g.q),G.boxPts(i))))g.on={a:space.floor(...g.q),p:[...i.p]}});
   c.addEventListener('pointermove',e=>{
     if(!pts.has(e.pointerId)||!space||!g)return;const old=pts.get(e.pointerId),q=at(e);
     if(pts.size===2){const o=[...pts].find(([i])=>i!==e.pointerId)[1],d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);space.zoom=Math.max(.3,Math.min(12,space.zoom*d(q,o)/(d(old,o)||1)));slide((q[0]-old[0])/2,(q[1]-old[1])/2)}
-    else if(g.far||Math.hypot(q[0]-g.q[0],q[1]-g.q[1])>5){g.far=true;if(g.pan)slide(q[0]-old[0],q[1]-old[1]);else{space.yaw-=(q[0]-old[0])*.008;space.pitch=Math.max(.12,Math.min(1.57,space.pitch+(q[1]-old[1])*.007))}}
+    else if(g.far||Math.hypot(q[0]-g.q[0],q[1]-g.q[1])>5){g.far=true;if(g.on&&item()){const i=item(),f=space.floor(...q);if(!g.move){begin();own(i);g.move=true;space3=g}i.p=[g.on.p[0]+f[0]-g.on.a[0],g.on.p[1]+f[1]-g.on.a[1]];if(i.type==='furniture')againstWall(i,.18);pts.set(e.pointerId,q);redraw();return}if(g.pan)slide(q[0]-old[0],q[1]-old[1]);else{space.yaw-=(q[0]-old[0])*.008;space.pitch=Math.max(.12,Math.min(1.57,space.pitch+(q[1]-old[1])*.007))}}
     pts.set(e.pointerId,q);draw3();
   });
-  const end=e=>{if(!pts.delete(e.pointerId))return;if(!pts.size&&g&&!g.far&&e.type==='pointerup'&&space){const r=space.pick(...g.q);if(tool!=='Select')setTool('Select');if(twice(r))visitor(r.item);else select(r?{...r}:null)}if(!pts.size)g=null};
+  const end=e=>{if(!pts.delete(e.pointerId))return;if(space3?.move){space3=null;g=null;commit();return}if(!pts.size&&g&&!g.far&&e.type==='pointerup'&&space){let r=space.pick(...g.q);if(tool!=='Select')setTool('Select');near3=true;if(r?.room&&!plan.rooms.some(x=>x.id===r.room)||r?.item&&!plan.items.some(x=>x.id===r.item))r=null;if(twice(r))visitor(r.item);else select(r?{...r}:null)}if(!pts.size)g=null};
   c.addEventListener('pointerup',end);c.addEventListener('pointercancel',end);
   c.addEventListener('wheel',e=>{e.preventDefault();if(!space)return;space.zoom=Math.max(.3,Math.min(12,space.zoom*Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*.006)));draw3()},{passive:false});
 }
@@ -550,39 +591,151 @@ const symbolSvg=(k,kind)=>{
   return`<svg class="sym" viewBox="${(x0-m).toFixed(3)} ${(y0-m).toFixed(3)} ${(x1-x0+2*m).toFixed(3)} ${(y1-y0+2*m).toFixed(3)}" aria-hidden="true">${l.map(x=>`<path d="M${x.pts.map(q=>q.map(n=>n.toFixed(3)).join(' ')).join('L')}" fill="${x.solid?'#000':x.fill?'#fff':'none'}"/>`).join('')}</svg>`;
 };
 const pic=(k,kind,px)=>{const u=PM.view3.thumb(k,kind,px);return u?`<img src="${u}" alt="">`:kind==='room'?'<svg class="sym" viewBox="0 0 4 3"><path d="M.2 .2H3.8V2.8H.2z"/></svg>':symbolSvg(k,kind)};
-function openLib(kind,done,now,area){
-  const first=now||pickd[{furniture:'Furniture',door:'Door',window:'Window',room:'Room'}[kind]];
-  lib={kind,done,area,turn:0,view:area?'3d':'',key:first,group:kind==='furniture'?PM.lib.ITEMS.get(first).group:kind==='room'?PM.layout.TYPES[first][1]:'',q:''};libView();
+// The library sits beside the plan (below it on a phone). A tap shows a piece, a drag puts it on the plan.
+const KINDS=[['furniture','Furniture'],['door','Doors'],['window','Windows'],['people','People'],['room','Rooms']],HOLD={furniture:'Furniture',people:'People',door:'Door',window:'Window',room:'Room'};
+const drawn=k=>k==='people'?'furniture':k,isDoor=k=>k==='door'||k==='window';
+let look={turn:0,tilt:.3,zoom:1},sizes={w:376,h:.46,pv:165,pw:150};try{sizes={...sizes,...JSON.parse(localStorage.getItem(KEY+'-lib'))}}catch{}
+const libSet=()=>lib.kind==='room'?Object.entries(PM.layout.TYPES).map(([key,t])=>({key,name:t[0],group:t[1],w:t[2],l:t[3]})):isDoor(lib.kind)?Object.entries(lib.kind==='door'?PM.lib.DOORS:PM.lib.WINDOWS).map(([key,d])=>({key,...d})):[...PM.lib.ITEMS.values()].filter(d=>(d.group==='People')===(lib.kind==='people'));
+function openLib(kind,done,now){
+  if(kind==='furniture'&&PM.lib.FOLK[now])kind='people';
+  tool='Select';draft=pick=space1=null;mark=null;const first=now||pickd[HOLD[kind]];look={turn:0,tilt:kind==='room'?.8:.3,zoom:1};
+  lib={kind,done,key:first,q:'',group:kind==='furniture'?PM.lib.ITEMS.get(first).group:kind==='room'?PM.layout.TYPES[first][1]:'',sel:JSON.stringify(sel)};
+  const was=document.body.dataset.lib;document.body.dataset.lib='on';libView();render();if(!was&&small.matches)settleView();
 }
-const libSet=()=>lib.kind==='room'?Object.entries(PM.layout.TYPES).map(([key,t])=>({key,name:t[0],group:t[1],w:t[2],l:t[3]})):lib.kind==='furniture'?[...PM.lib.ITEMS.values()]:Object.entries(lib.kind==='door'?PM.lib.DOORS:PM.lib.WINDOWS).map(([key,d])=>({key,...d}));
+function closeLib(quiet){lib=null;delete document.body.dataset.lib;const b=$('#lib');b.hidden=true;b.innerHTML='';if(!quiet)render()}
+const settleView=()=>requestAnimationFrame(()=>{const b=G.bounds(plan);if(!b)return;const r=view.getBoundingClientRect(),p=S(b.slice(0,2)),q=S(b.slice(2));if(p[0]<0||p[1]<0||q[0]>r.width||q[1]>r.height)fit()});
 function libView(){
-  const title={furniture:'Furniture',door:'Doors',window:'Windows',room:'Ready rooms'}[lib.kind];
-  show(`<div class="head"><h2>${title}</h2><button class="link" data-d="close">Close</button></div><div id="look"></div>${lib.kind==='furniture'||lib.kind==='room'?`${lib.kind==='room'?'<span id="find"></span>':'<input id="find" type="search" placeholder="Search furniture" aria-label="Search furniture" autocomplete="off">'}<div class="chips groups">${(lib.kind==='room'?PM.layout.GROUPS:PM.lib.GROUPS).map(g=>`<button data-d="libgroup" data-g="${g}">${g}</button>`).join('')}</div>`:''}<div id="shelf"></div>`);
-  dlg.classList.add('lib');$('#look').classList.toggle('wide',!!lib.area);libShelf();dlg.querySelector('[data-g][aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});libLook();
+  const b=$('#lib'),groups=lib.kind==='furniture'?PM.lib.GROUPS.filter(g=>g!=='People'):lib.kind==='room'?PM.layout.GROUPS:[],find=lib.kind==='furniture'||lib.kind==='people';b.hidden=false;
+  b.innerHTML=`<div id="grip" role="separator" tabindex="0" aria-label="Resize the library"></div>
+  <div class="lhead">${lib.done?`<h2>${isDoor(lib.kind)?'Change type':lib.kind==='room'?'Furnish this room':'Change piece'}</h2>`:`<div class="chips kinds">${KINDS.map(([k,n])=>`<button data-l="kind" data-k="${k}" aria-pressed="${k===lib.kind}">${n}</button>`).join('')}</div>`}<button class="icon" data-a="libclose" aria-label="Close the library" title="Close the library"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  ${find||groups.length?`<div class="chips groups">${find?'<input id="find" type="search" placeholder="Search" aria-label="Search the library" autocomplete="off">':''}${groups.map(g=>`<button data-l="group" data-g="${g}">${g}</button>`).join('')}</div>`:''}
+  <div class="lbody"><div id="look"><div class="turntable"><canvas id="spin" role="img"></canvas><button data-l="front">Front</button><span>Drag to turn</span></div><div class="facts"></div></div><div id="split" role="separator" tabindex="0" aria-label="Resize the preview"></div><div id="shelf"></div></div>`;
+  grips();sizeLib();libShelf();libLook();b.querySelector('.kinds [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});b.querySelector('.groups [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   $('#find')?.addEventListener('input',e=>{lib.q=e.target.value.trim().toLowerCase();libShelf()});
 }
-// A close plan view of part of a plan, as a picture.
-function planPic(q,b,w,h){
-  const c=document.createElement('canvas'),z=2;c.width=w*z;c.height=h*z;const k=Math.min(w/(b[2]-b[0]),h/(b[3]-b[1])),x0=(b[0]+b[2])/2-w/2/k,y0=(b[1]+b[3])/2-h/2/k,x=c.getContext('2d');x.setTransform(k*z,0,0,k*z,-x0*k*z,-y0*k*z);D.paint(x,q,[x0,y0,x0+w/k,y0+h/k],k,{names:false});return{url:c.toDataURL(),x,k,c};
-}
-function lookArea(d){
-  const f=fitPiece(d.key,lib.area,lib.turn),a=lib.area,i={...f.i,id:'preview'},q={...plan,items:[...plan.items,i],show:{...plan.show,furniture:true,dims:false}},m=G.boxPts(i),b=[Math.min(a[0],...m.map(p=>p[0]))-.9,Math.min(a[1],...m.map(p=>p[1]))-.9,Math.max(a[2],...m.map(p=>p[0]))+.9,Math.max(a[3],...m.map(p=>p[1]))+.9];
-  const w=Math.round($('#look').clientWidth)||600,h=small.matches?Math.round(innerHeight*.34):300;let url='';
-  if(lib.view==='3d')try{url=PM.view3.closeUp(q,b,w,h,r=>r.item==='preview',lib.yaw??-.62)}catch(e){console.warn(e);lib.view='plan'}
-  if(lib.view==='plan'){const p=planPic(q,b,w,h),x=p.x;x.strokeStyle='#e0122d';x.lineWidth=2/p.k;x.setLineDash([7/p.k,5/p.k]);x.strokeRect(a[0],a[1],a[2]-a[0],a[3]-a[1]);x.setLineDash([]);x.beginPath();m.forEach((t,n)=>n?x.lineTo(...t):x.moveTo(...t));x.closePath();x.stroke();url=p.c.toDataURL()}
-  $('#look').innerHTML=`<div class="stagepic"><img src="${url}" alt="${esc(d.name)} shown in the room" style="height:${h}px"><div class="switch"><button data-d="lview" data-v="plan" aria-pressed="${lib.view==='plan'}">Plan</button><button data-d="lview" data-v="3d" aria-pressed="${lib.view==='3d'}">3D</button></div><div class="turns">${lib.view==='3d'?'<button data-d="lspin">Look from other side</button>':''}<button data-d="lturn">Turn it</button></div></div>
-  <div class="facts"><div><strong>${d.name}</strong><span class="${f.fits?'':'bad'}">${fmt(i.w)} × ${fmt(i.l)}${f.fits?a[2]-a[0]>.05?', fits':'':`, needs ${fmt(f.need[0])} × ${fmt(f.need[1])}`}</span></div><button class="pri" data-d="libuse">${f.fits?'Place here':'Place anyway'}</button></div>`;
-}
 function libLook(){
-  const d=libSet().find(x=>x.key===lib.key);if(!d)return;if(lib.area){lookArea(d);return}
-  if(lib.kind==='room'){const p=PM.layout.sample(d.key,0,0,0),v=planPic(p,[-.5,-.5,d.w+.5,d.l+.5],200,140);$('#look').innerHTML=`${pic(d.key,'room',320)}<div><img class="mini" src="${v.url}" alt=""><strong>${d.name}</strong><span>Any size. Furniture stays real size.</span><button class="pri" data-d="libuse">${lib.done?'Use in this room':'Draw this room'}</button></div>`;return}
-  $('#look').innerHTML=`${pic(d.key,lib.kind,320)}<div>${symbolSvg(d.key,lib.kind)}<strong>${d.name}</strong><span>${lib.kind==='furniture'?`${fmt(d.w)} wide, ${fmt(d.l)} deep`:`${fmt(d.w)} wide, ${fmt(d.h||2.1)} high`}</span><button class="pri" data-d="libuse">${lib.done?'Use this':'Place on plan'}</button></div>`;
+  const d=lib&&libSet().find(x=>x.key===lib.key);if(!d)return;
+  const size=isDoor(lib.kind)?`${fmt(d.w)} wide, ${fmt(d.h||2.1)} high`:lib.kind==='room'?'Any size you draw':lib.kind==='people'?'Life size':`${fmt(d.w)} × ${fmt(d.l)}`;
+  $('#look .facts').innerHTML=`<div><strong>${d.name}</strong><span>${size}</span></div>${lib.kind==='furniture'&&!lib.done?'<button class="out" data-l="space">Fit a space</button>':''}<button class="pri" data-l="use">${lib.done?'Use this':lib.kind==='room'?'Draw it':'Add'}</button>`;
+  $('#spin').setAttribute('aria-label',d.name+' in 3D');spin();
 }
+let fs=0;const spin=()=>{if(!fs)fs=requestAnimationFrame(()=>{fs=0;if(lib&&!PM.view3.spin($('#spin'),lib.key,drawn(lib.kind),look.turn,look.tilt,look.zoom*.88))$('.turntable').hidden=true})};
+let drawing=0;
 function libShelf(){
-  const l=libSet().filter(d=>(lib.kind!=='furniture'&&lib.kind!=='room')||(lib.q?(d.name+' '+d.group).toLowerCase().includes(lib.q):d.group===lib.group));
-  dlg.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',!lib.q&&b.dataset.g===lib.group));
-  $('#shelf').innerHTML=l.length?l.map(d=>`<button data-d="libpick" data-k="${d.key}" aria-pressed="${d.key===lib.key}">${pic(d.key,lib.kind)}<span>${d.name}</span>${lib.area&&!fitPiece(d.key,lib.area).fits?'<em>Too big here</em>':''}</button>`).join(''):'<p class="note">Nothing found. Try another word, such as chair or table.</p>';
+  const l=libSet().filter(d=>lib.q?(d.name+' '+(d.group||'')).toLowerCase().includes(lib.q):!lib.group||d.group===lib.group),s=$('#shelf'),kind=drawn(lib.kind),run=++drawing;
+  $('#lib').querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',!lib.q&&b.dataset.g===lib.group));
+  s.innerHTML=l.length?l.map(d=>`<button class="tile" data-k="${d.key}" aria-pressed="${d.key===lib.key}"><i></i><span>${d.name}</span></button>`).join(''):'<p class="note">Nothing found. Try another word, such as chair or table.</p>';s.scrollTop=s.scrollLeft=0;
+  const todo=[...s.querySelectorAll('.tile')],go=()=>{if(run!==drawing)return;const t=performance.now();while(todo.length&&performance.now()-t<14){const b=todo.shift();b.firstChild.innerHTML=pic(b.dataset.k,kind)}if(todo.length)requestAnimationFrame(go);else spin()};go();   // pictures arrive a few at a time, so the list opens at once
 }
+function choosePiece(k){if(lib.key!==k){lib.key=k;look.turn=0;look.zoom=1}if(!lib.done)pickd[HOLD[lib.kind]]=k;$('#shelf').querySelectorAll('.tile').forEach(x=>x.setAttribute('aria-pressed',x.dataset.k===k));libLook()}
+function useLib(){
+  const{kind,key,done}=lib;if(done){closeLib(true);done(key);return}
+  if(kind==='room'){chip.Room=3;setTool('Room');return}
+  if(isDoor(kind)){const h=host(),w=sel?.kind==='wall'?sel.i:sel?.kind==='item'&&h?.type==='wall'?0:-1;if(w<0){toast(`Drag the ${kind} onto a wall, or select a wall first.`);return}putOpening(h,w,kind,null,key);return}
+  addNear(key);
+}
+$('#lib').addEventListener('click',e=>{
+  const t=e.target.closest('.tile');if(t){choosePiece(t.dataset.k);return}
+  const b=e.target.closest('[data-l]');if(!b||!lib)return;const a=b.dataset.l;
+  if(a==='kind')openLib(b.dataset.k);
+  if(a==='group'){lib.group=b.dataset.g;lib.q='';const f=$('#find');if(f)f.value='';libShelf()}
+  if(a==='front'){look={turn:0,tilt:lib.kind==='room'?.8:.3,zoom:1};spin()}
+  if(a==='use')useLib();
+  if(a==='space'){space1=lib.key;if(mode==='3d')setMode('2d');if(small.matches){closeLib(true)}render()}
+});
+$('#lib').addEventListener('contextmenu',e=>{if(!e.target.closest('input'))e.preventDefault()});
+
+// ---- The three things that can be resized: the library, and the line between preview and list ----
+function sizeLib(){
+  if(!lib)return;const b=$('#lib'),m=$('main').getBoundingClientRect(),n=small.matches,st=b.style;
+  st.setProperty('--w',Math.round(Math.max(260,Math.min(m.width*.55,sizes.w)))+'px');st.setProperty('--h',Math.round(Math.max(210,Math.min(m.height*.74,sizes.h*m.height)))+'px');
+  const y=b.querySelector('.lbody').getBoundingClientRect(),pv=Math.min(sizes.pv,y.height-210);b.classList.toggle('nopic',!n&&pv<70);st.setProperty('--pv',Math.max(0,pv)+'px');st.setProperty('--pw',Math.max(120,Math.min(y.width-130,sizes.pw))+'px');spin();
+}
+function grips(){
+  const keep=()=>{try{localStorage.setItem(KEY+'-lib',JSON.stringify(sizes))}catch{}};
+  const bar=(el,by)=>{let q=null;
+    el.addEventListener('pointerdown',e=>{q=[e.clientX,e.clientY,{...sizes}];el.setPointerCapture(e.pointerId);e.preventDefault()});
+    el.addEventListener('pointermove',e=>{if(q){by(e.clientX-q[0],e.clientY-q[1],q[2]);sizeLib()}});
+    for(const t of['pointerup','pointercancel'])el.addEventListener(t,()=>{if(q){q=null;keep()}});
+    el.addEventListener('keydown',e=>{const d={ArrowLeft:[-20,0],ArrowRight:[20,0],ArrowUp:[0,-20],ArrowDown:[0,20]}[e.key];if(d){e.preventDefault();by(...d,{...sizes});sizeLib();keep()}});
+  };
+  bar($('#grip'),(x,y,o)=>{if(small.matches)sizes.h=Math.max(.2,Math.min(.75,o.h-y/$('main').clientHeight));else sizes.w=Math.max(260,Math.min($('main').clientWidth*.55,o.w-x))});
+  bar($('#split'),(x,y,o)=>{const b=$('#lib .lbody');if(small.matches)sizes.pw=Math.max(120,Math.min(b.clientWidth-130,o.pw+x));else sizes.pv=Math.max(0,Math.min(b.clientHeight-210,Math.min(o.pv,b.clientHeight-210)+y))});
+  const c=$('#spin');let p=null;
+  c.addEventListener('pointerdown',e=>{p=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)});
+  c.addEventListener('pointermove',e=>{if(!p)return;look.turn-=(e.clientX-p[0])*.011;look.tilt=Math.max(.05,Math.min(1.5,look.tilt+(e.clientY-p[1])*.008));p=[e.clientX,e.clientY];spin()});
+  for(const t of['pointerup','pointercancel'])c.addEventListener(t,()=>{p=null});
+  c.addEventListener('wheel',e=>{e.preventDefault();look.zoom=Math.max(.6,Math.min(4,look.zoom*Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*.006)));spin()},{passive:false});
+}
+new ResizeObserver(sizeLib).observe($('main'));
+
+// ---- Putting pieces on the plan ----
+function put(i){                                        // always one step to undo
+  delete i.id;const r=plan.rooms.find(x=>G.inside(i.p,x.pts));edit(()=>{if(r?.layout)own({lay:r.id});const o={...i,id:G.uid()};plan.items.push(o);select({kind:'item',item:o.id},true)});
+}
+const flat=i=>/^(Rug|Lamp)/.test(i.piece||'')||PM.lib.FOLK[i.piece];
+function clash(i,j){                                    // do two turned rectangles overlap?
+  const a=G.boxPts(i),b=G.boxPts(j);for(const q of[a,b])for(const k of[0,1]){const u=[q[k+1][0]-q[k][0],q[k+1][1]-q[k][1]],l=Math.hypot(...u)||1,f=p=>(p[0]*u[0]+p[1]*u[1])/l,A=a.map(f),B=b.map(f);if(Math.max(...A)<Math.min(...B)+.02||Math.max(...B)<Math.min(...A)+.02)return false}return true;
+}
+function addNear(key){                                  // the Add button: a free spot in the room you are working in
+  const b=view.getBoundingClientRect(),c=mode==='3d'||!b.width?null:W(b.width/2,b.height/2),it=item(),r=room()||it?.p&&plan.rooms.find(x=>G.inside(it.p,x.pts))||c&&plan.rooms.find(x=>G.inside(c,x.pts))||plan.rooms[0],[w,l]=G.PIECES[key];
+  const xs=r?.pts.map(p=>p[0]),ys=r?.pts.map(p=>p[1]),m=r?[(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2]:c||[0,0],others=plan.items.filter(i=>G.isBox(i)&&!flat(i));let first=null,best=null;
+  const wall=PM.lib.WALL.has(key),N=r?Math.ceil(Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))/.4):0;
+  search:for(let q=0;q<=Math.min(N,40);q++)for(let x=-q;x<=q;x++)for(let y=-q;y<=q;y++){
+    if(Math.max(Math.abs(x),Math.abs(y))!==q)continue;const i={type:'furniture',piece:key,p:[m[0]+x*.2,m[1]+y*.2],w,l,rot:0},onwall=wall&&againstWall(i,.3);first=first||i;
+    if(!r)break search;if(wall&&!onwall)continue;if(!G.boxPts(i).every(p=>G.inside([p[0]+(i.p[0]-p[0])*.04,p[1]+(i.p[1]-p[1])*.04],r.pts)))continue;if(!flat(i)&&others.some(o=>clash(i,o)))continue;best=i;break search;
+  }
+  const i=best||first;greet(i);put(i);if(r&&!best)toast('There is no free space for it here, so it is in the middle. Drag it where you want it.');
+}
+function copyItem(){
+  const i=item();if(!i||!G.isBox(i))return;const t=(i.rot||0)*Math.PI/180,{lay,...o}=JSON.parse(JSON.stringify(i)),r=plan.rooms.find(x=>G.inside(i.p,x.pts)),at=s=>[i.p[0]+Math.cos(t)*(i.w+.05)*s,i.p[1]+Math.sin(t)*(i.w+.05)*s];
+  o.p=!r||G.inside(at(1),r.pts)||!G.inside(at(-1),r.pts)?at(1):at(-1);put(o);
+}
+function seeFront(){                                    // looks at the selected piece from the front, in 3D
+  const i=item();if(!i||!G.isBox(i))return;const go=()=>{if(!space?.scale||!item())return;const h=i.type==='furniture'?PM.lib.heightOf(i)*(i.tall||1):1.5;near3=true;space.face(...i.p,(Number.isFinite(h)?h:1)/2,Math.max(i.w,i.l,1.2),-(i.rot||0)*Math.PI/180+(/^(Car|Hatch|SUV|Van|Motorbike|Bicycle)$/.test(i.piece)?Math.PI:0));draw3()};
+  if(mode==='2d'){setMode(small.matches?'3d':'both');setTimeout(go,120)}else go();
+}
+
+// ---- Dragging out of the library ----
+const within=(el,x,y)=>{const b=el.getBoundingClientRect();return b.width>0&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom?[x-b.left,y-b.top]:null};
+function lift(e,k){                                     // the piece leaves the list
+  choosePiece(k);const g=document.createElement('div');g.id='carry';g.innerHTML=pic(k,drawn(lib.kind))+'<span></span>';document.body.append(g);
+  held={id:e.pointerId,key:k,kind:lib.kind,up:e.pointerType==='mouse'?0:46,g};if(held.kind==='furniture'||held.kind==='people'){const t={piece:k};greet(t);held.who=t.who}document.body.classList.add('carrying');clearTimeout(tt);$('#toast').classList.remove('on');
+}
+function clearHeld(){if(held.item)plan.items=plan.items.filter(i=>i!==held.item);if(held.o)held.h.openings=held.h.openings.filter(o=>o!==held.o);held.item=held.o=held.h=null;draft=null}
+function carryTo(x,y){
+  clearHeld();const Y=y-held.up,a=space&&mode!=='2d'?within($('#space'),x,Y):null,b=a?null:within($('#stage'),x,Y),p=a?space.floor(...a):b?W(...b):null;held.p=p;held.in3=!!a;held.at=null;let say='';
+  if(p&&isDoor(held.kind)){const w=wallAt(p,.6);if(w){const d=(held.kind==='door'?PM.lib.DOORS:PM.lib.WINDOWS)[held.key],L=G.hostEdge(w.h,{wall:w.w}).len,n=Math.min(d.w,L*.9),o={id:'held',type:held.kind,...(w.h.pts?{wall:w.w}:{}),style:held.key,pos:w.s-n/2,width:n,height:d.h||2.1,sill:d.sill||0,right:false,outward:false};w.h.openings.push(o);G.fitOpening(w.h,o);held.o=o;held.h=w.h;held.at=w}else say='Move it onto a wall'}
+  else if(p&&held.kind==='room'){const T=PM.layout.TYPES[held.key],w=T[2]/2,l=T[3]/2;draft={rect:true,pts:[[p[0]-w,p[1]-l],[p[0]+w,p[1]-l],[p[0]+w,p[1]+l],[p[0]-w,p[1]+l]]};if(a)say='Let go to add the room'}
+  else if(p){const[w,l]=G.PIECES[held.key],i={id:'held',type:'furniture',piece:held.key,p,w,l,rot:0,...(held.who?{who:held.who}:{})};againstWall(i,.3);plan.items.push(i);held.item=i}
+  const g=held.g;g.style.transform=`translate(${x}px,${y-held.up}px)`;g.classList.toggle('off',!!(held.item||held.o||draft&&!a));g.lastChild.textContent=say;redraw();
+}
+function drop(ok){
+  if(!held)return;const{p,at:w,kind,key,item:i,in3}=held;let q=draft?.pts;clearHeld();held.g.remove();held=null;document.body.classList.remove('carrying');
+  if(!ok||!p){redraw();return}
+  near3=in3;
+  if(isDoor(kind)){if(w)putOpening(w.h,w.w,kind,w.s,key);else{redraw();toast(`Drop the ${kind} on a wall.`)}return}
+  if(kind==='room'){pickd.Room=key;chip.Room=3;tool='Room';finishRoom(q);return}
+  put(i);
+}
+let press=null;
+$('#lib').addEventListener('pointerdown',e=>{
+  const t=e.target.closest('.tile');if(!t||e.button||lib.done||held||press)return;
+  const x=e.clientX,y=e.clientY,k=t.dataset.k;press={id:e.pointerId,x,y,k,e:{pointerId:e.pointerId,pointerType:e.pointerType}};
+  if(e.pointerType!=='mouse')press.wait=setTimeout(()=>{if(press&&!held){lift(press.e,k);navigator.vibrate?.(15);carryTo(press.x,press.y)}},330);   // holding still also picks it up
+});
+addEventListener('pointermove',e=>{
+  if(!press||e.pointerId!==press.id)return;const dx=e.clientX-press.x,dy=e.clientY-press.y;
+  if(!held){
+    const out=small.matches?dy<-9&&-dy>Math.abs(dx)*.8:dx<-9&&-dx>Math.abs(dy)*.8,far=Math.hypot(dx,dy);
+    if(press.e.pointerType==='mouse'?far<6:!out){if(far>12)clearTimeout(press.wait);return}
+    clearTimeout(press.wait);lift(press.e,press.k);
+  }
+  carryTo(e.clientX,e.clientY);
+});
+for(const t of['pointerup','pointercancel'])addEventListener(t,e=>{if(!press||e.pointerId!==press.id)return;clearTimeout(press.wait);press=null;if(held){if(t==='pointerup')carryTo(e.clientX,e.clientY);drop(t==='pointerup')}});
+$('#lib').addEventListener('touchmove',e=>{if(held&&e.cancelable)e.preventDefault()},{passive:false});
+$('#lib').addEventListener('dragstart',e=>e.preventDefault());
 function render(){
   bad=G.issues(plan);const ck=$('#check');ck.hidden=!bad.length||!!pick;ck.textContent=`${bad.length} to check`;
   $('#planname').textContent=plan.name;$('#unitb').textContent=plan.unit;document.title=plan.name+' - Plan Maker';
@@ -593,7 +746,7 @@ function render(){
   const u=$('#unit');if(u)u.value=plan.unit;
   if(focusText){focusText=false;const t=$('#itext');if(t){t.focus();t.select()}}
   if(mode!=='2d')bar3();
-  redraw();
+  acts();redraw();
 }
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),4200)}
 
@@ -627,13 +780,13 @@ function itemDist(i,p){
   return Math.max(0,Math.hypot(p[0]-i.p[0],p[1]-i.p[1])-8/cam.k);
 }
 function hit(x,y){
-  const p=W(x,y),near=px=>px/cam.k;let best=null,bd=Infinity;
-  for(const h of G.hosts(plan))for(const o of h.openings){const t=G.hostThick(h,plan,o),m=G.openingShape(h,o,t).mid,d=G.segDist(p,...m);if(d<Math.max(near(14),t/2)&&d<bd){bd=d;best={kind:'opening',[h.pts?'room':'item']:h.id,id:o.id}}}
+  const p=W(x,y),on=plan.items.findLast(i=>G.isBox(i)&&itemDist(i,p)===0),near=px=>(on?Math.min(px,6):px)/cam.k;let best=null,bd=Infinity;   // a piece under the finger wins over lines that only pass close by
+  for(const h of G.hosts(plan))for(const o of h.openings){const t=G.hostThick(h,plan,o),m=G.openingShape(h,o,t).mid,d=G.segDist(p,...m);if(d<(on?near(14):Math.max(near(14),t/2))&&d<bd){bd=d;best={kind:'opening',[h.pts?'room':'item']:h.id,id:o.id}}}
   if(best)return best;
   for(const i of plan.items)if(!G.isBox(i)){const d=itemDist(i,p)+(i.type==='grid'||i.style==='centre'?near(5):0);if(d<near(16)&&d<bd){bd=d;best={kind:'item',item:i.id}}}
   for(const r of plan.rooms)r.walls.forEach((_,i)=>{const e=G.edge(r,i),d=G.segDist(p,e.a,e.b)-(sel?.room===r.id?near(3):0);if(d<near(18)&&d<bd){bd=d;best={kind:'wall',room:r.id,i}}});
   if(best)return best;
-  const b=plan.items.findLast(i=>G.isBox(i)&&itemDist(i,p)===0);if(b)return{kind:'item',item:b.id};
+  if(on)return{kind:'item',item:on.id};
   const r=plan.rooms.findLast(r=>G.inside(p,r.pts));return r?{kind:'room',room:r.id}:null;
 }
 function snapCorner(p){
@@ -664,7 +817,7 @@ function snap(p,from,not){
 function grab(p){                                      // what a drag would move
   if(tool!=='Select'||pick)return null;
   const i=item(),r=room(),near=q=>Math.hypot(q[0]-p[0],q[1]-p[1])*cam.k<20;
-  if(sel?.kind==='item'&&i&&G.isBox(i)){const k=G.boxPts(i).findIndex(near);if(k>=0)return'size:'+k}
+  if(sel?.kind==='item'&&i&&G.isBox(i)){const b=G.boxPts(i),r=G.inside(p,b)?Math.min(20,Math.min(i.w,i.l)*cam.k*.27):20,k=b.findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])*cam.k<r);if(k>=0)return'size:'+k;if(near(spinAt(i)[1]))return'spin'}
   if(sel?.kind==='item'&&i&&G.isSeg(i))for(const k of['b','a'])if(near(i[k]))return'end:'+k;
   if(r&&(sel.kind==='room'||sel.kind==='wall')){const v=r.pts.findIndex((q,n)=>(sel.kind==='room'||n===sel.i||n===(sel.i+1)%r.pts.length)&&near(q));if(v>=0)return'corner:'+v}
   if(sel?.kind==='opening'&&opening()&&G.segDist(p,...G.openingShape(host(),opening(),G.hostThick(host(),plan,opening())).mid)<26/cam.k)return'opening';
@@ -699,7 +852,7 @@ function dropped(g){
 }
 const focusSel=()=>{const r=room();if(r){keepVisible()}redraw()};
 view.addEventListener('pointerdown',e=>{
-  $('#toast').classList.remove('on');
+  $('#toast').classList.remove('on');near3=false;
   if(e.button>1)return;view.setPointerCapture(e.pointerId);const q=at(e);ptr.set(e.pointerId,q);
   if(document.activeElement?.closest?.('#panel'))document.activeElement.blur();
   if(ptr.size===2){
@@ -708,8 +861,8 @@ view.addEventListener('pointerdown',e=>{
     const[a,b]=[...ptr.values()];ges={type:'pinch',d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]};redraw();return;
   }
   if(ptr.size>2)return;
-  const g=e.button?null:grab(W(...q));
-  ges={type:e.button?'pan':tool==='Room'&&ch()===2?'free':isFurn()&&!quick?'area':tool==='Room'&&(!ch()||ch()===3)?'rect':isTwo()?'two':g?'maybe':'pan',g,q,last:q,far:false};
+  const g=e.button||space1?null:grab(W(...q));
+  ges={type:e.button?'pan':tool==='Room'&&ch()===2?'free':space1?'area':tool==='Room'&&(!ch()||ch()===3)?'rect':isTwo()?'two':g?'maybe':'pan',g,q,last:q,far:false};
 });
 view.addEventListener('pointermove',e=>{
   const q=at(e);
@@ -722,7 +875,7 @@ view.addEventListener('pointermove',e=>{
   if(ges.type==='free'){(draft||(draft={free:[W(...ges.q)]})).free.push(W(...q));ges.far=true;redraw();return}
   if(!ges.far&&Math.hypot(q[0]-ges.q[0],q[1]-ges.q[1])<7)return;
   ges.far=true;
-  if(ges.type==='maybe'){begin();ges.type='move';if(ges.g==='item'||ges.g.startsWith('size:'))own(item());if(ges.g==='room')ges.take=taken(room());ges.pts=room()?.pts.map(p=>[...p]);ges.pos=opening()?.pos;ges.at=item()?.p&&[...item().p];ges.a=W(...ges.q)}
+  if(ges.type==='maybe'){begin();ges.type='move';if(ges.g==='item'||ges.g==='spin'||ges.g.startsWith('size:'))own(item());if(ges.g==='room')ges.take=taken(room());ges.pts=room()?.pts.map(p=>[...p]);ges.pos=opening()?.pos;ges.at=item()?.p&&[...item().p];ges.a=W(...ges.q)}
   if(ges.type==='pan'){cam.x-=(q[0]-ges.last[0])/cam.k;cam.y-=(q[1]-ges.last[1])/cam.k}
   if(ges.type==='area'){const a=W(...ges.q),b=W(...q);draft={area:true,pts:[a,[b[0],a[1]],b,[a[0],b[1]]]}}
   if(ges.type==='rect'){const a=W(...ges.q),b=W(...q);draft={rect:true,pts:[a,[b[0],a[1]],b,[a[0],b[1]]]}}
@@ -733,6 +886,7 @@ view.addEventListener('pointermove',e=>{
       const r=room();ges.take.forEach(t=>t.put(d));const x=G.snapRoom(r,plan,14/cam.k);if(x[0]||x[1])ges.take.forEach(t=>t.put([d[0]+x[0],d[1]+x[1]]));
     }
     if(ges.g==='item'){const i=item(),v=[(q[0]-ges.last[0])/cam.k,(q[1]-ges.last[1])/cam.k];if(i.type==='wall'||i.type==='line')G.moveEnds(plan,i,['a','b'],...v);else if(i.type==='furniture'){i.p=[ges.at[0]+d[0],ges.at[1]+d[1]];againstWall(i,14/cam.k)}else G.moveItem(i,...v)}
+    if(ges.g==='spin'){const i=item(),p=W(...q),d=(Math.atan2(p[1]-i.p[1],p[0]-i.p[0])*180/Math.PI+270)%360,n=Math.round(d/45)*45;i.rot=(Math.abs(d-n)<6?n:Math.round(d/5)*5)%360}
     if(ges.g.startsWith('size:')){
       const i=item(),b=ges.box||(ges.box={pts:G.boxPts(i),k:+ges.g[5]}),o=b.pts[(b.k+2)%4],t=(i.rot||0)*Math.PI/180,c=Math.cos(t),n=Math.sin(t),p=W(...q),x=p[0]-o[0],y=p[1]-o[1],cm=v=>Math.max(.1,Math.round(Math.abs(v)*100)/100),sx=b.k===1||b.k===2?1:-1,sy=b.k>1?1:-1,w=cm(Math.max(.1,(x*c+y*n)*sx)),l=cm(Math.max(.1,(-x*n+y*c)*sy)),u=sx*w/2,v=sy*l/2;
       i.w=w;i.l=l;i.p=[o[0]+u*c-v*n,o[1]+u*n+v*c];
@@ -755,7 +909,7 @@ function up(e){
   if(g.type==='area'){
     const p=g.far&&draft?draft.pts:null,a=W(...g.q),area=p?[Math.min(p[0][0],p[2][0]),Math.min(p[0][1],p[2][1]),Math.max(p[0][0],p[2][0]),Math.max(p[0][1],p[2][1])]:[a[0],a[1],a[0],a[1]];
     if(p&&Math.min(area[2]-area[0],area[3]-area[1])<.15){draft=null;render();toast('Drag a bigger space, at least 15 cm each way.');return}
-    openLib('furniture',null,pickd[tool],area);return;
+    const k=space1,{i,fits,need}=fitPiece(k,area);space1=draft=null;put(i);if(!fits)toast(`That space is small for it. It needs ${fmt(need[0])} × ${fmt(need[1])}.`);return;
   }
   if(g.type==='rect'){const p=g.far&&draft?draft.pts:(()=>{const[x,y]=W(...g.q);return[[x,y],[x+4,y],[x+4,y+3],[x,y+3]]})();finishRoom(p);return}
   if(g.type==='two'){
@@ -784,9 +938,17 @@ view.addEventListener('wheel',e=>{
 },{passive:false});
 document.addEventListener('keydown',e=>{
   if(dlg.open)return;const typingNow=/INPUT|SELECT/.test(e.target.tagName),z=(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z';
-  if(e.key==='Escape'){if(typing){typing=false;render()}else if(draft||tool!=='Select'||pick)ACTIONS.cancel();else select(null);return}
+  if(held){if(e.key==='Escape')drop(false);return}
+  if(e.key==='Escape'){if(lib&&!typing&&!draft&&!space1&&tool==='Select'){closeLib();return}if(typing){typing=false;render()}else if(draft||tool!=='Select'||pick||space1)ACTIONS.cancel();else select(null);return}
   if(typingNow)return;
-  if(z){e.preventDefault();e.shiftKey?step(redo,undo):step(undo,redo)}
+  if(z){e.preventDefault();e.shiftKey?step(redo,undo):step(undo,redo);return}
+  if(/separator|tablist/.test(e.target.getAttribute?.('role')||''))return;
+  const i=sel?.kind==='item'?item():null,go={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(i&&G.isBox(i)){
+    if(go){e.preventDefault();const d=e.shiftKey?.1:.01;edit(()=>{own(i);G.moveItem(i,go[0]*d,go[1]*d)});return}
+    if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='d'){e.preventDefault();copyItem();return}
+    if(e.key.toLowerCase()==='r'&&!e.metaKey&&!e.ctrlKey){ACTIONS.rotate();return}
+  }
   if((e.key==='Delete'||e.key==='Backspace')&&exists()){e.preventDefault();({item:ACTIONS.delitem,opening:ACTIONS.delopening,diag:ACTIONS.deldiag,room:ACTIONS.delroom})[sel.kind]?.()}
 });
 
@@ -837,11 +999,6 @@ async function give(data,ext,type){
 }
 const DLG={
   close:()=>dlg.close(),
-  libgroup:b=>{lib.group=b.dataset.g;lib.q='';const f=$('#find');if('value'in f)f.value='';libShelf()},
-  lview:b=>{lib.view=b.dataset.v;libLook()},lturn:()=>{lib.turn=(lib.turn+90)%360;libLook()},lspin:()=>{lib.yaw=(lib.yaw??-.62)+Math.PI/2;libLook()},
-  libpick:b=>{const again=lib.chosen===b.dataset.k;lib.chosen=lib.key=b.dataset.k;lib.turn=0;dlg.querySelectorAll('#shelf button').forEach(x=>x.setAttribute('aria-pressed',x===b));libLook();if(again)DLG.libuse()},
-  libuse:()=>{if(!lib)return;const{kind,key,done,area,turn}=lib;if(area){const{i}=fitPiece(key,area,turn),r=plan.rooms.find(x=>G.inside(i.p,x.pts));pickd[tool]=key;lib.used=true;draft=null;dlg.close();if(r?.layout)own(plan.items.find(x=>x.lay===r.id));add(i);return}
-    if(kind==='room'&&!done){pickd.Room=key;chip.Room=3;lib.used=true;dlg.close();setTool('Room');return}const t={furniture:'Furniture',door:'Door',window:'Window'}[kind];lib.used=true;dlg.close();if(done)done(key);else{pickd[t]=key;setTool(t)}},
   shot3:()=>{dlg.close();if(mode==='2d')setMode(small.matches?'3d':'both');setTimeout(picture3,400)},
   calc:calcList,pickcalc:b=>openCalc(b.dataset.id),cf:b=>{calc.f=+b.dataset.i;calc.typing=false;calcView()},ctype:b=>{calc.f=+b.dataset.i;calc.typing=true;calcView()},
   capply:()=>{const c=PM.calc.find(calc.id),v=c.result(c.run(calc.v)),f=calc.apply;dlg.close();f(v)},
@@ -860,7 +1017,7 @@ const DLG={
   search:()=>{dlg.close();finder.connect(false)},all:()=>{dlg.close();finder.connect(true)},off:()=>{dlg.close();finder.disconnect()},
 };
 dlg.addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b)DLG[b.dataset.d](b)});
-dlg.addEventListener('close',()=>{if(dlg.open)return;calc=null;dlg.classList.remove('lib');if(lib?.area&&!lib.used){draft=null;render()}lib=null});
+dlg.addEventListener('close',()=>{if(!dlg.open)calc=null});
 dlg.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='cform'){const f=PM.calc.find(calc.id).fields[calc.f],t=$('#cv').value;calcSet(f.type==='deg'?parseFloat(t.replace(',','.')):G.parse(t,plan.unit));return}const v=$('#pn').value.trim();if(v){plan.name=v;plan.updated=Date.now();save();render();dlg.close()}});
 $('#file').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -897,5 +1054,5 @@ if(location.protocol.startsWith('http')){
   const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l);
   navigator.serviceWorker?.register('sw.js').catch(e=>console.warn(e));
 }
-PM.app={onReading,toScreen:S,furnish:k=>{pickd.Furniture=k;quick=true;setTool('Furniture')},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
+PM.app={onReading,toScreen:S,put:(k,p)=>{const[w,l]=G.PIECES[k],i={type:'furniture',piece:k,p,w,l,rot:0};againstWall(i,.45);greet(i);put(i)},hit:p=>hit(...S(p)),get space(){return space},get plan(){return plan},get sel(){return sel}};
 })(globalThis.PM=globalThis.PM||{});
